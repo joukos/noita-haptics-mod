@@ -11,7 +11,13 @@
 -- update() returns events and keeps `liquid` up to date:
 --   { type = "land", fall = px, speed = px/s, in_liquid = bool }
 --   { type = "splash", speed = px/s, material = name }
+--   { type = "telekinesis", action = "grab" | "throw" | "drop", size = 0..1 }
 --   self.liquid = nil, or { depth = 0..1, submerged = bool, material = name }
+--
+-- Telekinetic Kick perk: the perk gives her a TelekinesisComponent whose
+-- mBodyID is the physics body she is holding (0 = none). It turning non-zero
+-- is a grab; turning back to 0 is a throw if she just pressed kick
+-- (ControlsComponent.mButtonFrameKick), otherwise the object slipped away.
 
 local M = {}
 local Watch = {}
@@ -42,6 +48,33 @@ end
 
 function Watch:reset()
   self.on_ground, self.top_y, self.vy, self.liquid_count, self.liquid = nil, nil, 0, 0, nil
+  self.tk_body, self.tk_size = nil, nil
+end
+
+-- Object size for the telekinesis effects, 0..1 (about 40 px across = 1).
+local function tk_size(tk)
+  local extent = tonumber(get2(tk, "mStartBodyMaxExtent")) or 0
+  if extent <= 0 then return 0.4 end
+  return math.max(0, math.min(1, extent / 40))
+end
+
+function Watch:telekinesis(player, events)
+  local tk = EntityGetFirstComponent(player, "TelekinesisComponent")
+  if not tk then self.tk_body = nil return end
+  local body = tonumber(get2(tk, "mBodyID")) or 0
+  local held = body ~= 0
+  if held and not self.tk_body then
+    self.tk_size = tk_size(tk)
+    events[#events + 1] = { type = "telekinesis", action = "grab", size = self.tk_size }
+  elseif not held and self.tk_body then
+    local action = "drop"
+    local controls = EntityGetFirstComponent(player, "ControlsComponent")
+    local kick_frame = tonumber(get2(controls, "mButtonFrameKick"))
+    local frame = GameGetFrameNum and GameGetFrameNum()
+    if kick_frame and frame and frame - kick_frame <= 3 then action = "throw" end
+    events[#events + 1] = { type = "telekinesis", action = action, size = self.tk_size or 0.4 }
+  end
+  self.tk_body = held and body or nil
 end
 
 function Watch:update(player)
@@ -93,6 +126,7 @@ function Watch:update(player)
   end
   self.on_ground = on_ground
   self.vy = vy
+  self:telekinesis(player, events)
   return events
 end
 

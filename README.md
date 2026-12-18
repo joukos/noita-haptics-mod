@@ -48,7 +48,7 @@ that number, so what you feel matches what you see.
 | Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. |
 | Explosions | Anything that explodes on screen, yours or not, sized by the game's own screen shake and its distance. It lands on one motor and rolls to the other; rockets and bigger leave a rumble rocking between them. |
 | Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. |
-| Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. |
+| Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. With the Telekinetic Kick perk: a soft swell when an object lifts, and a whoosh when it's thrown. |
 | Landing | A low thud sized by how far Minä fell. Small hops don't count. |
 | Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. |
 | Damage | A spike sized by how much health the hit took. |

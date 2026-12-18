@@ -1439,6 +1439,52 @@ cb, with = load_clipboard(W, nil)
 ok, err = with(function() return cb.set("NH1-XYZ") end)
 check(not ok and cb.last_report:find("open failed"), "busy clipboard is reported")
 
+-- 52. Telekinetic Kick: a swell on grab, a whoosh on throw
+world.tk_body, world.tk_extent, world.kick_frame = 0, 30, -100
+local tk_frame = 1000
+GameGetFrameNum = function() return tk_frame end
+local base_first3 = EntityGetFirstComponent
+EntityGetFirstComponent = function(e, t)
+  if e == 1 and t == "TelekinesisComponent" then return 14 end
+  if e == 1 and t == "ControlsComponent" then return 15 end
+  return base_first3(e, t)
+end
+local base_get3 = ComponentGetValue2
+ComponentGetValue2 = function(c, field)
+  if c == 14 and field == "mBodyID" then return world.tk_body end
+  if c == 14 and field == "mStartBodyMaxExtent" then return world.tk_extent end
+  if c == 15 and field == "mButtonFrameKick" then return world.kick_frame end
+  return base_get3(c, field)
+end
+local function tk_peaks(fn)
+  local start = #server.sent
+  fn()
+  for _ = 1, 40 do tk_frame = tk_frame + 1 frame(1) end
+  local a, b = 0, 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 0 then a = math.max(a, sc.Scalar) end
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then b = math.max(b, sc.Scalar) end
+    end
+  end
+  return a, b
+end
+frame(30)
+local quiet = tk_peaks(function() end)
+check(quiet == 0, "telekinesis idle is quiet (" .. quiet .. ")")
+local grab_a = tk_peaks(function() world.tk_body = 123456 end)
+check(grab_a > 0.15, "grabbing an object swells (" .. grab_a .. ")")
+local hold_a = tk_peaks(function() end)
+check(hold_a == 0, "holding it is quiet (" .. hold_a .. ")")
+local throw_a, throw_b = tk_peaks(function() world.kick_frame = tk_frame; world.tk_body = 0 end)
+check(throw_a > 0.4 and throw_b > 0.3, "throwing it whooshes through both motors (" .. throw_a .. ", " .. throw_b .. ")")
+tk_peaks(function() world.tk_body = 777 end)
+local drop_a, drop_b = tk_peaks(function() world.tk_body = 0 end)
+check(drop_a > 0 and drop_a < throw_a and drop_b == 0, "losing it without a kick is a small fade (" .. drop_a .. ")")
+EntityGetFirstComponent, ComponentGetValue2 = base_first3, base_get3
+GameGetFrameNum = nil
+frame(10)
+
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)

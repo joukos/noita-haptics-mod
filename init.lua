@@ -389,6 +389,9 @@ local function read_game_events(t)
     if ev.type == "land" then
       S.engine:land(t, ev.fall, ev.speed, ev.in_liquid)
       debug_log("landed after %d px at %d px/s%s", ev.fall, ev.speed, ev.in_liquid and " (in liquid)" or "")
+    elseif ev.type == "telekinesis" then
+      S.engine:telekinesis(t, ev.action, ev.size)
+      debug_log("telekinesis %s (size %.2f)", ev.action, ev.size)
     elseif ev.type == "splash" then
       S.engine:splash(t, ev.speed)
       debug_log("splash into %s at %d px/s", tostring(ev.material), ev.speed)
