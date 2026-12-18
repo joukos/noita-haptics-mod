@@ -1,0 +1,956 @@
+-- Offline tests: run from the mod folder with `luajit tests/run_tests.lua`.
+-- Runs init.lua with stubbed Noita functions and a fake Intiface server that
+-- reports a Satisfyer Plug-ilicious 2 (two vibrators, 100 steps each in v4,
+-- shown here with StepCount 100).
+
+package.path = "files/?.lua;" .. package.path
+local json = require("json")
+
+local real_print = print
+local failures, passes = 0, 0
+local function check(cond, what)
+  if cond then passes = passes + 1 else failures = failures + 1; real_print("FAIL: " .. what) end
+end
+
+-- Fake socket + server ---------------------------------------------------
+local server = { sent = {}, inbox = {}, open_calls = 0, fail_next_poll = false, connected = false }
+
+local function server_reply(tbl) server.inbox[#server.inbox + 1] = json.encode(tbl) end
+
+local function server_receive(text)
+  local msgs = assert(json.decode(text), "client sent bad json: " .. text)
+  for _, m in ipairs(msgs) do
+    local name, body = next(m)
+    server.sent[#server.sent + 1] = { name = name, body = body }
+    if name == "RequestServerInfo" then
+      server_reply({ { ServerInfo = { Id = body.Id, ServerName = "Fake Intiface", MessageVersion = 3, MaxPingTime = 1000 } } })
+    elseif name == "RequestDeviceList" then
+      server_reply({ { DeviceList = { Id = body.Id, Devices = { {
+        DeviceName = "Satisfyer Plug-ilicious 2", DeviceIndex = 3,
+        DeviceMessages = { ScalarCmd = {
+          { StepCount = 100, ActuatorType = "Vibrate" },
+          { StepCount = 100, ActuatorType = "Vibrate" } },
+          StopDeviceCmd = {} } } } } } })
+    elseif name == "StartScanning" then
+      server_reply({ { Error = { Id = body.Id, ErrorMessage = "Already scanning", ErrorCode = 0 } } })
+    else
+      server_reply({ { Ok = { Id = body.Id } } })
+    end
+  end
+end
+
+local fake_socket = {}
+function fake_socket:open(url) server.open_calls = server.open_calls + 1; server.url = url; self._status = "opening"; self.ticks = 0 end
+function fake_socket:send(text) server_receive(text) end
+function fake_socket:poll()
+  if server.fail_next_poll then server.fail_next_poll = false; self._status = "closed"; return false, "closed" end
+  self.ticks = (self.ticks or 0) + 1
+  if self._status == "opening" and server.refuse then self._status = "error"; return false, "connection refused" end
+  if self._status == "opening" then
+    if self.ticks < 2 then return true, nil end
+    self._status = "open"
+  end
+  if #server.inbox > 0 then return true, table.remove(server.inbox, 1) end
+  return true, nil
+end
+function fake_socket:status() return self._status or "closed" end
+function fake_socket:close() self._status = "closed" end
+
+-- Noita stubs ------------------------------------------------------------
+local clock = 0
+local keys_down = {}
+local settings = {}
+local prints = {}
+GamePrint = function(s) prints[#prints + 1] = s end
+ModSettingGet = function(k) return settings[k] end
+InputIsKeyJustDown = function(k) return keys_down[k] == true end
+GameGetRealWorldTimeSinceStarted = function() return clock end
+local loaded = {}
+dofile_once = function(path)
+  if path:find("keycodes") then error("no game data here") end
+  if path:find("pollnet_ffi") then
+    return { load = function() return { version = "1.0.0", new_socket = function() return fake_socket end } end }
+  end
+  if not loaded[path] then loaded[path] = dofile(path:gsub("^mods/noita_haptics/", "")) end
+  return loaded[path]
+end
+-- World stubs: one player entity (id 1) with a DamageModelComponent (id 10)
+local globals = {}
+GlobalsGetValue = function(k, d) local v = globals[k]; if v == nil then return d end; return v end
+GlobalsSetValue = function(k, v) globals[k] = tostring(v) end
+local world = {
+  hp = 4, max_hp = 4,           -- 100 HP of 100 (units of 25)
+  components = {},               -- added by the mod: list of {entity, type, values}
+  projectiles = {},              -- projectile id -> {damage=, radius=}
+}
+EntityGetWithTag = function(tag) if tag == "player_unit" then return { 1 } end return {} end
+GetUpdatedEntityID = function() return 1 end
+-- Entities placed in the world by tests: id -> {x=, y=, alive=, tags={}}
+world.entities = { [1] = { x = 0, y = 0, alive = true, tags = {} } }
+world.props = {}          -- id -> {shake=, radius=} (ExplodeOnDamageComponent)
+world.charges = {}        -- id -> {charge=, charge_time_frames=} (ElectricChargeComponent)
+world.children = {}       -- id -> {child ids}
+world.held = 0            -- player's active item
+local function place(id, x, y, tags) world.entities[id] = { x = x, y = y, alive = true, tags = tags or {} } end
+EntityGetFirstComponent = function(e, t)
+  if e == 1 and t == "DamageModelComponent" then return 10 end
+  if t == "DamageModelComponent" and world.damage_models[e] then return 500000 + e end
+  if t == "PhysicsBodyComponent" and world.props[e] then return 600000 + e end
+  if e == 1 and t == "Inventory2Component" then return 11 end
+end
+EntityGetFirstComponentIncludingDisabled = function(e, t)
+  if t == "ProjectileComponent" and world.projectiles[e] then return 1000 + e end
+  if t == "ExplodeOnDamageComponent" and world.props[e] then return 200000 + e end
+  if t == "ItemComponent" and world.slots[e] then return 700000 + e end
+  return EntityGetFirstComponent(e, t)
+end
+ComponentGetValue2 = function(c, field)
+  if c == 10 then return world[field] end
+  if c == 12 and field == "kick_entities" then return world.kick_entities end
+  if c == 11 and field == "mActiveItem" then return world.held end
+  if c >= 700000 then local sl = world.slots[c - 700000]; return sl[1], sl[2] end
+  if c >= 300000 then return world.charges[c - 300000][field] end
+  if c >= 200000 then return nil end
+  if c > 1000 then return world.projectiles[c - 1000][field] end
+end
+ComponentObjectGetValue2 = function(c, obj, field)
+  if obj ~= "config_explosion" then return nil end
+  local src = (c >= 200000) and world.props[c - 200000] or world.projectiles[c - 1000]
+  if field == "explosion_radius" then return src.radius end
+  if field == "camera_shake" then return src.shake end
+end
+EntityGetComponentIncludingDisabled = function(e, t, tag)
+  if t == "ElectricChargeComponent" then
+    if world.charges[e] then return { 300000 + e } end
+    return {}
+  end
+  local out = {}
+  for i, c in ipairs(world.components) do
+    if c.entity == e and c.type == t and c.values._tags == tag then out[#out + 1] = i end
+  end
+  return out
+end
+EntityAddComponent2 = function(e, t, values)
+  world.components[#world.components + 1] = { entity = e, type = t, values = values }
+  return #world.components
+end
+EntityGetAllChildren = function(e) return world.children[e] end
+world.kick_entities = "data/entities/misc/crack_ice.xml"
+EntityGetComponent = function(e, t) if e == 1 and t == "KickComponent" then return { 12 } end return nil end
+ComponentSetValue2 = function(c, field, v) if c == 12 and field == "kick_entities" then world.kick_entities = v end end
+EntityGetRootEntity = function(e) local en = world.entities[e]; return (en and en.parent) or e end
+EntityKill = function(e) if world.entities[e] then world.entities[e].alive = false end end
+world.damage_models = {}   -- entity ids that are creatures
+world.inventory_open = false
+world.items = {}            -- inventory item ids
+world.slots = {}            -- item id -> {x, y}
+world.parents = {}          -- item id -> parent id
+GameIsInventoryOpen = function() return world.inventory_open end
+GameGetAllInventoryItems = function() return world.items end
+EntityGetParent = function(e) return world.parents[e] or 0 end
+local mouse = { down = false }
+InputIsMouseButtonDown = function(b) return b == 1 and mouse.down end
+GameGetCameraBounds = function() return -320, -180, 640, 360 end
+EntityGetTransform = function(e) local en = world.entities[e]; return en.x, en.y end
+EntityHasTag = function(e, tag) local en = world.entities[e]; return en ~= nil and en.tags[tag] == true end
+EntityGetIsAlive = function(e) local en = world.entities[e]; return en ~= nil and en.alive end
+local function in_radius(x, y, r, tag)
+  local out = {}
+  for id, en in pairs(world.entities) do
+    if en.alive and (x - en.x) ^ 2 + (y - en.y) ^ 2 <= r * r and (not tag or en.tags[tag]) then out[#out + 1] = id end
+  end
+  table.sort(out)
+  return out
+end
+EntityGetInRadius = function(x, y, r) return in_radius(x, y, r) end
+EntityGetInRadiusWithTag = function(x, y, r, tag) return in_radius(x, y, r, tag) end
+
+local gui_clicks = {}
+local gui_texts = {}
+GuiCreate = function() return {} end
+GuiStartFrame = function() gui_texts = {} end
+GuiGetScreenDimensions = function() return 640, 360 end
+GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text end
+GuiButton = function(_, id) local c = gui_clicks[id]; gui_clicks[id] = nil; return c == true, false end
+print = function() end
+
+dofile("init.lua")
+
+local function frame(n, dt)
+  for _ = 1, (n or 1) do clock = clock + (dt or 1 / 60); OnWorldPostUpdate() end
+  keys_down = {}
+end
+
+local function scalar_cmds_since(i)
+  local out = {}
+  for k = i + 1, #server.sent do
+    if server.sent[k].name == "ScalarCmd" then out[#out + 1] = server.sent[k].body end
+  end
+  return out
+end
+
+-- 1. Connect and handshake
+frame(10)
+check(server.open_calls == 1, "opens one connection")
+check(server.url == "ws://127.0.0.1:12345", "default URL")
+check(server.sent[1] and server.sent[1].name == "RequestServerInfo", "handshake first")
+check(server.sent[1].body.MessageVersion == 3, "asks for spec v3")
+local joined = table.concat(prints, "\n")
+check(joined:find("connected to Fake Intiface"), "reports server")
+check(joined:find("Plug%-ilicious 2 connected %(2 vibration motors%)"), "reports device with two motors")
+check(not joined:find("server error"), "scan-already-running error is not shown")
+
+-- 2. No vibration commands while idle
+local mark = #server.sent
+frame(30)
+local idle = scalar_cmds_since(mark)
+check(#idle == 0, "nothing sent while idle (got " .. #idle .. ")")
+
+-- 3. Motor test: motor index 0 first (long), then index 1 (two short)
+settings["noita_haptics.max_intensity"] = 1.0
+clock = clock + 1.1 -- let settings refresh
+mark = #server.sent
+keys_down[74] = true
+frame(1)
+local peak0, peak1, first1 = 0, 0, nil
+local t0 = clock
+local timeline = {}
+for _ = 1, 180 do
+  local before = #server.sent
+  frame(1)
+  for _, cmd in ipairs(scalar_cmds_since(before)) do
+    check(cmd.DeviceIndex == 3, "addresses the right device")
+    for _, s in ipairs(cmd.Scalars) do
+      check(s.ActuatorType == "Vibrate", "vibrate actuator")
+      if s.Index == 0 then peak0 = math.max(peak0, s.Scalar) end
+      if s.Index == 1 then
+        peak1 = math.max(peak1, s.Scalar)
+        if s.Scalar > 0 and not first1 then first1 = clock - t0 end
+      end
+    end
+    timeline[#timeline + 1] = cmd
+  end
+end
+check(peak0 > 0.55 and peak0 <= 0.6, "motor 0 peaks at 60% (" .. peak0 .. ")")
+check(peak1 > 0.55 and peak1 <= 0.6, "motor 1 peaks at 60% (" .. peak1 .. ")")
+check(first1 and first1 > 1.3, "motor 1 starts after motor 0 finishes")
+check(#timeline <= 3 * 20 + 2, "rate limited to ~20 msg/s (" .. #timeline .. " in 3 s)")
+local last = timeline[#timeline]
+local ends_zero = true
+for _, s in ipairs(last.Scalars) do if s.Scalar ~= 0 then ends_zero = false end end
+check(ends_zero, "ends at zero")
+
+-- 4. Intensity cap
+settings["noita_haptics.max_intensity"] = 0.25
+clock = clock + 1.1
+mark = #server.sent
+keys_down[74] = true
+frame(120)
+local cap_peak = 0
+for _, cmd in ipairs(scalar_cmds_since(mark)) do
+  for _, s in ipairs(cmd.Scalars) do cap_peak = math.max(cap_peak, s.Scalar) end
+end
+check(cap_peak <= 0.25 and cap_peak > 0.1, "cap limits peak (" .. cap_peak .. ")")
+
+-- 5. Swap motors: long buzz moves to index 1
+settings["noita_haptics.max_intensity"] = 1.0
+settings["noita_haptics.swap_motors"] = true
+clock = clock + 3
+frame(1)
+mark = #server.sent
+keys_down[74] = true
+frame(30) -- first half second: only the long buzz
+local idx_seen = {}
+for _, cmd in ipairs(scalar_cmds_since(mark)) do
+  for _, s in ipairs(cmd.Scalars) do if s.Scalar > 0 then idx_seen[s.Index] = true end end
+end
+check(idx_seen[1] and not idx_seen[0], "swap puts the long buzz on motor 1")
+
+-- 6. Panic key stops immediately and mutes
+mark = #server.sent
+keys_down[77] = true
+frame(1)
+local stop_sent = false
+for k = mark + 1, #server.sent do if server.sent[k].name == "StopAllDevices" then stop_sent = true end end
+check(stop_sent, "panic sends StopAllDevices")
+mark = #server.sent
+frame(120)
+local after_panic = 0
+for _, cmd in ipairs(scalar_cmds_since(mark)) do
+  for _, s in ipairs(cmd.Scalars) do after_panic = math.max(after_panic, s.Scalar) end
+end
+check(after_panic == 0, "stays silent after panic")
+
+-- 7. Pause silences
+settings["noita_haptics.swap_motors"] = false
+keys_down[74] = true
+frame(10)
+OnPausedChanged(true, false)
+mark = #server.sent
+for _ = 1, 30 do clock = clock + 1 / 60; OnPausePreUpdate() end
+local paused_peak, paused_cmds = 0, scalar_cmds_since(mark)
+local final = paused_cmds[#paused_cmds]
+check(final, "sends a stop level when paused")
+if final then for _, s in ipairs(final.Scalars) do paused_peak = math.max(paused_peak, s.Scalar) end end
+check(paused_peak == 0, "paused level is zero")
+OnPausedChanged(false, false)
+
+-- 8. Pings at half the server's max ping time
+mark = #server.sent
+frame(120)
+local pings = 0
+for k = mark + 1, #server.sent do if server.sent[k].name == "Ping" then pings = pings + 1 end end
+check(pings >= 3 and pings <= 5, "pings every 0.5 s (" .. pings .. " in 2 s)")
+
+-- 9. Reconnects after the connection drops
+server.fail_next_poll = true
+frame(1)
+check(table.concat(prints, "\n"):find("connection to Intiface lost"), "reports lost connection")
+frame(60 * 4)
+check(server.open_calls == 1, "waits before reconnecting")
+frame(60 * 2)
+check(server.open_calls == 2, "reconnects after 5 s")
+
+-- 10. Unreachable server is reported once, not every retry
+local before_prints = #prints
+server.fail_next_poll = true
+server.refuse = true
+frame(60 * 20)
+local warnings = 0
+for k = before_prints + 1, #prints do if prints[k]:find("can't reach Intiface") then warnings = warnings + 1 end end
+check(warnings == 1, "unreachable warning shown once (" .. warnings .. ")")
+check(server.open_calls >= 5, "keeps retrying while unreachable")
+server.refuse = false
+frame(60 * 6)
+check(table.concat(prints, "\n", before_prints + 1):find("connected to Fake Intiface"), "connects once the server is back")
+
+-- 11. Panel buttons and held-key fallback
+check(table.concat(gui_texts, " "):find("Haptics: 1 toy"), "panel shows the toy")
+mark = #server.sent
+gui_clicks[7302] = true
+frame(2)
+check(table.concat(gui_texts, " "):find("muted"), "Stop button mutes")
+local panel_stop = false
+for k = mark + 1, #server.sent do if server.sent[k].name == "StopAllDevices" then panel_stop = true end end
+check(panel_stop, "Stop button sends StopAllDevices")
+mark = #server.sent
+gui_clicks[7301] = true
+frame(60)
+check(#scalar_cmds_since(mark) > 0, "Test button runs the motor test")
+frame(180)
+-- A game where InputIsKeyJustDown never fires but InputIsKeyDown works
+local held = {}
+InputIsKeyJustDown = function() return false end
+InputIsKeyDown = function(k) return held[k] == true end
+mark = #server.sent
+held[74] = true
+frame(3)
+held[74] = nil
+frame(60)
+check(#scalar_cmds_since(mark) > 0, "held Home key starts the test via InputIsKeyDown")
+local tests_started = 0
+for _, p in ipairs(prints) do if p == "Haptics: motor test" then tests_started = tests_started + 1 end end
+mark = tests_started
+held[74] = true
+frame(30)
+local after = 0
+for _, p in ipairs(prints) do if p == "Haptics: motor test" then after = after + 1 end end
+check(after == mark + 1, "holding the key starts the test once")
+
+frame(240)
+held[74] = nil
+frame(240)
+
+-- 12. Player hooks are attached once
+OnPlayerSpawned(1)
+OnPlayerSpawned(1)
+check(#world.components == 2, "two hook components, added once (" .. #world.components .. ")")
+local shot_file, dmg_file
+for _, c in ipairs(world.components) do
+  if c.values.script_shot then shot_file = c.values.script_shot end
+  if c.values.script_damage_received then dmg_file = c.values.script_damage_received end
+  check(c.values.execute_every_n_frame == -1, "hook does not run every frame")
+end
+check(shot_file == "mods/noita_haptics/files/player_shot.lua", "shot hook path")
+check(dmg_file == "mods/noita_haptics/files/player_damage.lua", "damage hook path")
+
+-- Load the hook scripts the way their LuaComponents would
+dofile((shot_file:gsub("^mods/noita_haptics/", "")))
+dofile((dmg_file:gsub("^mods/noita_haptics/", "")))
+
+local function peaks_during(frames)
+  local start = #server.sent
+  frame(frames)
+  local p = { [0] = 0, [1] = 0 }
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do p[sc.Index] = math.max(p[sc.Index], sc.Scalar) end
+  end
+  return p
+end
+
+-- 13. A weak shot ticks the hits motor (index 1) only
+world.projectiles[500] = { damage = 0.1, radius = 0 }
+shot(500)
+local p = peaks_during(20)
+check(p[1] > 0.3 and p[1] < 0.6, "weak shot gives a light tick (" .. p[1] .. ")")
+check(p[0] == 0, "shot leaves the steady motor alone")
+frame(30)
+
+-- 14. An explosive multicast hits harder
+world.projectiles[501] = { damage = 1.0, radius = 30 }
+for _ = 1, 4 do shot(501) end
+p = peaks_during(20)
+check(p[1] >= 0.85, "explosive multicast hits hard (" .. p[1] .. ")")
+frame(30)
+
+-- 15. Healing does nothing; a small hit is impulse only
+damage_received(-1, "heal", 0, false, 0)
+p = peaks_during(20)
+check(p[1] == 0 and p[0] == 0, "healing gives no vibration")
+damage_received(0.1, "$damage_melee", 0, false, 0)   -- 2.5% of max HP
+p = peaks_during(40)
+check(p[1] > 0.45 and p[0] == 0, "small hit: hits motor only")
+frame(60)
+
+-- 16. An explosion hit uses both motors
+damage_received(1.0, "$damage_explosion", 0, false, 0) -- 25% of max HP
+p = peaks_during(90)
+check(p[1] >= 0.99 and p[0] > 0.6, "explosion hit uses both motors (" .. p[1] .. ", " .. p[0] .. ")")
+frame(120)
+
+-- 17. Heartbeat below 25% health, silent above
+world.hp = 0.8  -- 20 HP of 100
+local beats = peaks_during(180)
+check(beats[0] > 0.3 and beats[1] == 0, "low health heartbeat on the steady motor")
+world.hp = 4
+frame(60)
+p = peaks_during(120)
+check(p[0] == 0, "heartbeat stops when healed")
+
+-- 18. Settings turn effects off
+settings["noita_haptics.gain_shots"] = 0
+clock = clock + 1.1
+frame(1)
+shot(501)
+p = peaks_during(20)
+check(p[1] == 0, "wand shots can be turned off")
+settings["noita_haptics.gain_shots"] = 1
+
+-- 19. Events while paused are dropped, not replayed later
+clock = clock + 1.1
+frame(1)
+OnPausedChanged(true, false)
+shot(501)
+for _ = 1, 30 do clock = clock + 1 / 60; OnPausePreUpdate() end
+OnPausedChanged(false, false)
+frame(1)
+-- the shot is read on the first unpaused frame; that's acceptable, but only once
+p = peaks_during(30)
+frame(30)
+p = peaks_during(30)
+check(p[1] == 0, "a shot is played at most once")
+
+-- 20. Toy drops out of Intiface: rescan so it can come back by itself
+mark = #server.sent
+server_reply({ { DeviceRemoved = { Id = 0, DeviceIndex = 3 } } })
+frame(2)
+local rescan = false
+for k = mark + 1, #server.sent do if server.sent[k].name == "StartScanning" then rescan = true end end
+check(rescan, "rescans after the toy disconnects")
+check(table.concat(prints, "\n"):find("disconnected, scanning for it again"), "tells the player")
+check(table.concat(gui_texts, " "):find("no toy"), "panel shows no toy")
+server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Satisfyer Plug-ilicious 2", DeviceIndex = 4,
+  DeviceMessages = { ScalarCmd = { { StepCount = 100, ActuatorType = "Vibrate" }, { StepCount = 100, ActuatorType = "Vibrate" } } } } } })
+frame(2)
+check(table.concat(gui_texts, " "):find("1 toy"), "toy comes back")
+
+-- 21. Update rate setting limits commands per second
+settings["noita_haptics.update_rate"] = 5
+clock = clock + 1.1
+frame(1)
+mark = #server.sent
+for _ = 1, 60 do shot(501); frame(1) end
+local n = #scalar_cmds_since(mark)
+check(n <= 6, "5/s rate gives at most ~5 commands per second (" .. n .. ")")
+
+-- 22. Explosions on screen, sized by the game's camera_shake and distance
+settings["noita_haptics.update_rate"] = 20
+clock = clock + 1.1
+frame(30)
+local function explode(id, x, y, shake, radius, as_prop)
+  place(id, x, y, as_prop and {} or { projectile = true })
+  if as_prop then world.props[id] = { shake = shake, radius = radius }
+  else world.projectiles[id] = { on_death_explode = true, shake = shake, radius = radius, camera_shake_when_shot = 0, mWhoShot = 1 } end
+  frame(31) -- seen by a projectile scan and a prop scan
+  world.entities[id].alive = false
+  return peaks_during(60)
+end
+p = explode(600, 40, 0, 40, 45, true)          -- oil barrel next to Minä
+check(p[1] >= 0.9 and p[0] >= 0.6, "close barrel explosion hits both motors (" .. p[1] .. ", " .. p[0] .. ")")
+frame(120)
+local near_grenade = explode(601, 30, 0, 10, 7)
+frame(120)
+local far_grenade = explode(602, 300, 0, 10, 7)
+frame(120)
+check(near_grenade[1] > far_grenade[1], "nearby grenade is felt more than a distant one (" .. near_grenade[1] .. " vs " .. far_grenade[1] .. ")")
+check(near_grenade[1] < 0.9, "grenade is weaker than a barrel (" .. near_grenade[1] .. ")")
+-- Something that vanishes off screen is not an explosion
+local off = explode(603, 2000, 0, 60, 250)
+check(off[1] == 0, "off-screen disappearance is ignored")
+frame(120)
+-- Non-exploding projectile vanishing does nothing
+place(604, 20, 0, { projectile = true })
+world.projectiles[604] = { on_death_explode = false, camera_shake_when_shot = 0, mWhoShot = 1 }
+frame(31); world.entities[604].alive = false
+p = peaks_during(30)
+check(p[1] == 0, "plain projectile hitting something is not an explosion")
+
+-- 23. Enemy shot that shakes the screen
+place(605, 60, 0, { projectile = true })
+world.projectiles[605] = { on_death_explode = false, camera_shake_when_shot = 15, mWhoShot = 77 }
+p = peaks_during(20)
+check(p[1] > 0.3, "enemy rocket launch is felt (" .. p[1] .. ")")
+place(606, 60, 0, { projectile = true })
+world.projectiles[606] = { on_death_explode = false, camera_shake_when_shot = 15, mWhoShot = 1 }
+frame(60)
+p = peaks_during(20)
+check(p[1] == 0, "own shots are not double counted by the world watch")
+
+-- 24. Electrocution build-up follows the wand's charge
+world.entities[700] = { x = 0, y = 0, alive = true, tags = {} }
+world.entities[701] = { x = 0, y = 0, alive = true, tags = {} }
+world.children[700] = { 701 }
+world.charges[701] = { charge = 0, charge_time_frames = 120 }
+world.held = 700
+p = peaks_during(30)
+check(p[0] == 0, "no buzz at zero charge")
+world.charges[701].charge = 30
+local low = peaks_during(60)
+world.charges[701].charge = 110
+local high = peaks_during(60)
+check(low[0] > 0.1 and high[0] > low[0] + 0.3, "buzz grows with charge (" .. low[0] .. " -> " .. high[0] .. ")")
+check(table.concat(gui_texts, " "):find("zap 9%d%%"), "panel shows the charge")
+world.held = 0
+frame(5)
+p = peaks_during(30)
+check(p[0] == 0, "buzz stops when the wand is put away")
+
+-- 25. Kick hook is installed, kept, and re-added after a perk wipes it
+check(world.kick_entities:find("crack_ice.xml", 1, true) and world.kick_entities:find("kick_marker.xml", 1, true),
+  "kick marker appended to the kick list (" .. world.kick_entities .. ")")
+local before_len = #world.kick_entities
+frame(120)
+check(#world.kick_entities == before_len, "kick marker is not added twice")
+world.kick_entities = ""
+frame(70)
+check(world.kick_entities == "mods/noita_haptics/files/kick_marker.xml", "kick marker re-added after a perk clears the list")
+
+-- 26. Kick marker: creature, prop, air
+local function kick_at(x, y)
+  place(900, x, y, {})
+  local saved_get = GetUpdatedEntityID
+  GetUpdatedEntityID = function() return 900 end
+  dofile("files/kick_marker.lua")
+  GetUpdatedEntityID = saved_get
+  check(not world.entities[900].alive, "marker removes itself")
+  world.entities[900] = nil
+  return peaks_during(30)
+end
+world.entities[1].x, world.entities[1].y = 0, 0
+place(910, 205, 0, {}); world.damage_models[910] = true          -- an enemy
+p = kick_at(200, 0)
+check(p[1] > 0.6 and p[0] == 0, "kicking a creature gives a medium punch on the hits motor (" .. p[1] .. ")")
+world.entities[910].alive = false
+frame(30)
+place(911, 405, 0, {}); world.props[911] = { shake = 0, radius = 0 }  -- a physics prop
+p = kick_at(400, 0)
+check(p[1] >= 0.45 and p[1] < 0.6, "kicking a prop is a little softer (" .. p[1] .. ")")
+world.entities[911].alive = false
+frame(30)
+p = kick_at(600, 0)
+check(p[1] == 0, "kicking air does nothing")
+-- The player and things it holds don't count
+world.entities[920] = { x = 800, y = 0, alive = true, tags = {}, parent = 1 }
+world.damage_models[920] = true
+p = kick_at(800, 0)
+check(p[1] == 0, "the player's own parts are ignored")
+
+-- 27. Smoothing, gains, idle level, combined motors
+world.held = 0
+world.hp = 4
+frame(120)
+local function series(frames)
+  -- level of motor 1 (hits) after each frame, from the last command sent
+  local out, last = {}, 0
+  for i = 1, frames do
+    local start = #server.sent
+    frame(1)
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      for _, sc in ipairs(cmd.Scalars) do if sc.Index == 1 then last = sc.Scalar end end
+    end
+    out[i] = last
+  end
+  return out
+end
+
+-- No smoothing: a shot jumps up within a couple of frames
+local sharp = series(5)
+shot(501)
+sharp = series(6)
+check(sharp[3] >= 0.75, "no smoothing: shot reaches its peak at once (" .. sharp[3] .. ")")
+frame(60)
+
+-- 1 s ramp-up: starts low, still reaches the peak
+settings["noita_haptics.smooth_rise"] = 1.0
+clock = clock + 1.1
+frame(1)
+shot(501)
+local glide = series(90)
+check(glide[3] < 0.15, "ramp-up: starts gently (" .. glide[3] .. ")")
+local glide_peak = 0
+for _, v in ipairs(glide) do glide_peak = math.max(glide_peak, v) end
+check(glide_peak >= 0.75, "ramp-up: a single shot still reaches its peak (" .. glide_peak .. ")")
+frame(120)
+
+-- Fade-out: level lingers after the event instead of dropping at once
+settings["noita_haptics.smooth_rise"] = 0
+settings["noita_haptics.smooth_fall"] = 1.5
+clock = clock + 1.1
+frame(1)
+shot(501)
+local fade = series(40)
+check(fade[30] > 0.25, "fade-out: still buzzing half a second later (" .. fade[30] .. ")")
+frame(240)
+check(series(1)[1] == 0, "fade-out: ends at zero")
+
+-- Pause cuts off immediately even with smoothing
+shot(501)
+frame(3)
+OnPausedChanged(true, false)
+mark = #server.sent
+for _ = 1, 5 do clock = clock + 1 / 60; OnPausePreUpdate() end -- within one 20/s send slot
+local cut = scalar_cmds_since(mark)
+local cut_level = 1
+if #cut > 0 then cut_level = 0; for _, sc in ipairs(cut[#cut].Scalars) do cut_level = math.max(cut_level, sc.Scalar) end end
+check(cut_level == 0, "pause stops at once despite fade-out")
+OnPausedChanged(false, false)
+settings["noita_haptics.smooth_fall"] = 0
+clock = clock + 1.1
+frame(60)
+
+-- Gain 200% makes a weak shot stronger; 0% turns it off
+settings["noita_haptics.gain_shots"] = 2
+clock = clock + 1.1
+frame(1)
+shot(500)
+p = peaks_during(20)
+check(p[1] >= 0.85, "200% gain doubles a weak shot (" .. p[1] .. ")")
+settings["noita_haptics.gain_shots"] = 1
+clock = clock + 1.1
+frame(60)
+
+-- Idle level on the steady motor, off when paused
+settings["noita_haptics.idle_level"] = 0.15
+clock = clock + 1.1
+p = peaks_during(30)
+check(p[0] > 0.1 and p[0] < 0.2 and p[1] == 0, "idle level on the steady motor only (" .. p[0] .. ")")
+OnPausedChanged(true, false)
+mark = #server.sent
+for _ = 1, 10 do clock = clock + 1 / 60; OnPausePreUpdate() end
+cut = scalar_cmds_since(mark)
+check(#cut > 0 and cut[#cut].Scalars[1].Scalar == 0, "idle stops when paused")
+OnPausedChanged(false, false)
+settings["noita_haptics.idle_level"] = 0
+clock = clock + 1.1
+frame(30)
+
+-- Same on both motors
+settings["noita_haptics.combine_motors"] = true
+clock = clock + 1.1
+frame(1)
+shot(501)
+p = peaks_during(20)
+check(p[0] >= 0.75 and p[1] >= 0.75, "combined: a shot drives both motors (" .. p[0] .. ", " .. p[1] .. ")")
+
+-- 28. Explosions move: tip (hits motor) first, then base; big ones rumble back and forth
+settings["noita_haptics.combine_motors"] = false
+clock = clock + 1.1
+frame(120)
+local function timeline_of_explosion(id, x, shake, radius)
+  place(id, x, 0, {})
+  world.props[id] = { shake = shake, radius = radius }
+  frame(31)
+  world.entities[id].alive = false
+  local t0 = clock
+  local samples, last = {}, { [0] = 0, [1] = 0 }
+  for i = 1, 150 do
+    local start = #server.sent
+    frame(1)
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      for _, sc in ipairs(cmd.Scalars) do last[sc.Index] = sc.Scalar end
+    end
+    samples[i] = { t = clock - t0, m0 = last[0], m1 = last[1] }
+  end
+  return samples
+end
+local function peak_time(samples, key)
+  local best, at = -1, nil
+  for _, sm in ipairs(samples) do if sm[key] > best then best, at = sm[key], sm.t end end
+  return at, best
+end
+local function swaps(samples)
+  -- how many times the stronger motor changes after the first half second
+  local n, prev = 0, nil
+  for _, sm in ipairs(samples) do
+    if sm.t > 0.4 and (sm.m0 > 0.05 or sm.m1 > 0.05) then
+      local lead = sm.m1 > sm.m0 and 1 or 0
+      if prev ~= nil and lead ~= prev then n = n + 1 end
+      prev = lead
+    end
+  end
+  return n
+end
+local barrel = timeline_of_explosion(950, 30, 40, 45)
+local t_tip = peak_time(barrel, "m1")
+local t_base = peak_time(barrel, "m0")
+check(t_tip < t_base, "explosion lands on the tip before the base (" .. t_tip .. " < " .. t_base .. ")")
+check(swaps(barrel) >= 3, "big blast rumbles back and forth (" .. swaps(barrel) .. " swaps)")
+frame(120)
+local far = timeline_of_explosion(951, 280, 40, 45)
+local far_tip, far_peak = peak_time(far, "m1")
+local _, near_peak = peak_time(barrel, "m1")
+local far_base = peak_time(far, "m0")
+check(far_peak < near_peak, "distant blast is softer")
+check((far_base - far_tip) > (t_base - t_tip), "distant blast rolls slower (" .. (far_base - far_tip) .. " vs " .. (t_base - t_tip) .. ")")
+frame(120)
+local small = timeline_of_explosion(952, 30, 7.5, 15)    -- fireball
+check(swaps(small) == 0, "small blast has no rumble")
+
+-- 29. UI and inventory clicks
+settings["noita_haptics.combine_motors"] = false
+settings["noita_haptics.smooth_rise"] = 0
+settings["noita_haptics.smooth_fall"] = 0
+clock = clock + 1.1
+frame(120)
+world.items = { 1001, 1002 }
+world.slots[1001] = { 0, 0 }; world.slots[1002] = { 1, 0 }
+world.entities[1001] = { x = 0, y = 0, alive = true, tags = {} }
+world.entities[1002] = { x = 0, y = 0, alive = true, tags = {} }
+world.slots[1003] = { 0, 0 }; world.parents[1003] = 1001     -- a spell in wand 1001
+world.entities[1003] = { x = 0, y = 0, alive = true, tags = {} }
+world.children[1001] = { 1003 }
+frame(5)
+
+-- Off by default
+world.inventory_open = true
+p = peaks_during(10)
+check(p[1] == 0, "UI clicks are off by default")
+world.inventory_open = false
+frame(10)
+
+settings["noita_haptics.ui_feedback"] = true
+settings["noita_haptics.ui_intensity"] = 0.5
+clock = clock + 1.1
+frame(10)
+
+-- Opening the inventory pauses the game; the click still comes through
+local function pause_frames(n)
+  local start = #server.sent
+  local peak = 0
+  for _ = 1, n do clock = clock + 1 / 60; OnPausePreUpdate() end
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do peak = math.max(peak, sc.Scalar) end
+  end
+  return peak
+end
+world.inventory_open = true
+OnPausedChanged(true, true)
+local open_peak = pause_frames(20)
+check(open_peak > 0.2 and open_peak <= 0.35, "opening the inventory clicks at the UI strength (" .. open_peak .. ")")
+check(pause_frames(20) == 0, "then quiet")
+
+-- Grab and drop with the mouse
+mouse.down = true
+local grab_peak = pause_frames(15)
+check(grab_peak > 0.3, "grabbing an item clicks (" .. grab_peak .. ")")
+-- moving the spell to another slot, then releasing
+world.slots[1003] = { 3, 0 }
+mouse.down = false
+local drop_peak = pause_frames(15)
+check(drop_peak >= 0.45, "dropping it in a new slot clicks harder (" .. drop_peak .. ")")
+check(pause_frames(20) == 0, "quiet when nothing happens")
+
+-- Clicking while the inventory is closed does nothing
+world.inventory_open = false
+OnPausedChanged(false, false)
+frame(20)
+mouse.down = true; frame(3); mouse.down = false
+p = peaks_during(20)
+check(p[1] == 0, "mouse clicks outside the inventory do nothing")
+
+-- Switching wands
+world.held = 1002
+p = peaks_during(15)
+check(p[1] > 0.2, "switching wands clicks")
+
+-- Game events stay silent while the inventory is open
+world.inventory_open = true
+OnPausedChanged(true, true)
+pause_frames(30)
+world.hp = 0.4
+local hb = pause_frames(120)
+check(hb == 0, "no heartbeat while the inventory is open")
+world.hp = 4
+world.inventory_open = false
+OnPausedChanged(false, false)
+frame(60)
+
+-- Slider at 0 silences them
+settings["noita_haptics.ui_intensity"] = 0
+clock = clock + 1.1
+frame(2)
+world.inventory_open = true
+OnPausedChanged(true, true)
+check(pause_frames(20) == 0, "0% UI strength is silent")
+world.inventory_open = false
+OnPausedChanged(false, false)
+frame(10)
+
+-- 30. Kicking a rock: a physics body at the foot, entity centre far away
+world.bodies = {}   -- list of {x0, y0, x1, y1}
+PhysicsBodyIDQueryBodies = function(x0, y0, x1, y1)
+  local out = {}
+  for i, b in ipairs(world.bodies) do
+    if b[1] <= x1 and b[3] >= x0 and b[2] <= y1 and b[4] >= y0 then out[#out + 1] = i end
+  end
+  return out
+end
+place(930, 1240, -30, {})            -- the rock entity's centre, 30 px from the foot
+world.bodies[1] = { 1205, -60, 1275, 2 } -- its body reaches down to the kick point
+p = kick_at(1210, 0)
+check(p[1] >= 0.45, "kicking a big rock gives a punch (" .. p[1] .. ")")
+world.bodies = {}
+frame(30)
+p = kick_at(1210, 0)
+check(p[1] == 0, "no body at the foot, no punch")
+
+-- 31. Death: a slow, descending, echoing wave, even through a pause
+settings["noita_haptics.ui_feedback"] = false
+clock = clock + 1.1
+frame(60)
+OnPlayerDied(1)
+local wave, last = {}, { [0] = 0, [1] = 0 }
+for i = 1, 60 * 7 do
+  if i == 60 then OnPausedChanged(true, false) end      -- game-over screen pauses
+  local start = #server.sent
+  if i >= 60 then clock = clock + 1 / 60; OnPausePreUpdate() else frame(1) end
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do last[sc.Index] = sc.Scalar end
+  end
+  wave[i] = math.max(last[0], last[1])
+end
+local function max_between(a, b) local m = 0; for i = a, b do m = math.max(m, wave[i]) end; return m end
+local first_s, third_s, fifth_s = max_between(1, 60), max_between(121, 180), max_between(241, 300)
+check(first_s > 0.4, "death wave starts with a swell (" .. first_s .. ")")
+check(third_s > 0.05 and third_s < first_s, "echoes continue, quieter (" .. third_s .. ")")
+check(fifth_s < third_s, "and keep fading (" .. fifth_s .. ")")
+check(wave[#wave] == 0, "ends at zero")
+-- echoes alternate between the motors: count leader changes in seconds 1.5-5
+OnPausedChanged(false, false)
+-- game events are ignored after death
+world.hp = 0.4
+p = peaks_during(120)
+check(p[0] == 0 and p[1] == 0, "no heartbeat after death")
+world.hp = 4
+OnPlayerSpawned(1)
+frame(30)
+
+-- 32. After death: off by default, optional world reactions behind the game-over screen
+local function die_and_explode(id)
+  OnPlayerDied(1)
+  frame(60 * 7)                     -- let the death wave finish
+  local saved = EntityGetWithTag
+  EntityGetWithTag = function() return {} end   -- the player entity is gone
+  place(id, 40, 0, {})
+  world.props[id] = { shake = 40, radius = 45 }
+  frame(31)
+  world.entities[id].alive = false
+  local res = peaks_during(60)
+  EntityGetWithTag = saved
+  OnPlayerSpawned(1)
+  frame(30)
+  return res
+end
+p = die_and_explode(960)
+check(p[0] == 0 and p[1] == 0, "by default nothing after death")
+settings["noita_haptics.after_death"] = true
+clock = clock + 1.1
+frame(1)
+p = die_and_explode(961)
+check(p[1] > 0.5, "with the option on, explosions after death are felt (" .. p[1] .. ")")
+
+-- 33. Own shots the hook misses are picked up on screen; no double count when the hook works
+settings["noita_haptics.after_death"] = false
+settings["noita_haptics.debug_log"] = true
+clock = clock + 1.1
+frame(60)
+local logged = {}
+print = function(line) logged[#logged + 1] = line end
+-- three buckshot pellets appear next to Minä, shooter not filled in yet, hook silent
+for i = 0, 2 do
+  place(970 + i, 6, -2, { projectile = true, projectile_player = true })
+  world.projectiles[970 + i] = { on_death_explode = true, shake = 0.3, radius = 4, damage = 0.185,
+    camera_shake_when_shot = 8, mWhoShot = 0 }
+end
+p = peaks_during(20)
+check(p[1] >= 0.7, "Triplicate bolt with a silent hook still vibrates (" .. p[1] .. ")")
+local seen = 0
+for _, l in ipairs(logged) do if l:find("seen on screen") then seen = seen + 1 end end
+check(seen == 1, "one shot event for the three pellets (" .. seen .. ")")
+frame(60)
+-- the hook reports and the projectile appears too: only the hook's event
+logged = {}
+place(975, 6, -2, { projectile = true, projectile_player = true })
+world.projectiles[975] = { on_death_explode = true, shake = 0.5, radius = 2, damage = 0.12, camera_shake_when_shot = 0, mWhoShot = 1 }
+shot(975)
+frame(20)
+local hook_n, screen_n = 0, 0
+for _, l in ipairs(logged) do
+  if l:find("%(hook%)") then hook_n = hook_n + 1 end
+  if l:find("seen on screen") then screen_n = screen_n + 1 end
+end
+check(hook_n == 1 and screen_n == 0, "no double count when the hook works (" .. hook_n .. "/" .. screen_n .. ")")
+-- an enemy's player-type projectile far away is not Minä's
+logged = {}
+place(976, 250, 0, { projectile = true, projectile_player = true })
+world.projectiles[976] = { on_death_explode = false, camera_shake_when_shot = 0, mWhoShot = 0 }
+frame(20)
+screen_n = 0
+for _, l in ipairs(logged) do if l:find("seen on screen") then screen_n = screen_n + 1 end end
+check(screen_n == 0, "far-away projectiles are not counted as Minä's")
+print = function() end
+settings["noita_haptics.debug_log"] = false
+
+-- 34. Short spikes between sends are never missed (peak hold)
+settings["noita_haptics.update_rate"] = 5     -- one send every 0.2 s
+clock = clock + 1.1
+frame(60)
+local hits_felt = 0
+for i = 1, 20 do
+  local start = #server.sent
+  shot(500)                                   -- weak spark-bolt-like shot, 0.14 s pulse
+  frame(30)                                   -- half a second apart
+  local peak = 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do if sc.Index == 1 then peak = math.max(peak, sc.Scalar) end end
+  end
+  if peak >= 0.4 then hits_felt = hits_felt + 1 end
+end
+check(hits_felt == 20, "every spark bolt reaches the toy at full strength even at 5 updates/s (" .. hits_felt .. "/20)")
+settings["noita_haptics.update_rate"] = 10
+clock = clock + 1.1
+frame(30)
+
+print = real_print
+print(string.format("%d passed, %d failed", passes, failures))
+os.exit(failures == 0 and 0 or 1)

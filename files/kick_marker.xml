@@ -1,0 +1,10 @@
+<Entity name="noita_haptics_kick_marker">
+  <!-- Spawned by the game at the kick point every time the player kicks
+       (added to the player's KickComponent kick_entities). -->
+  <LuaComponent
+    script_source_file="mods/noita_haptics/files/kick_marker.lua"
+    execute_on_added="1"
+    execute_every_n_frame="-1"
+    remove_after_executed="1"
+  ></LuaComponent>
+</Entity>

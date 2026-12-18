@@ -1,0 +1,267 @@
+-- Haptics engine: turns events into an intensity per channel, every frame.
+--
+-- Two channels, matching the plan:
+--   "ambient"  steady feel (material underfoot, low health, burning)
+--   "impulse"  short hits (wand shots, damage, explosions)
+-- Each channel's level is the highest of its ambient value and any active
+-- envelopes, so a big event is never drowned out by background buzz.
+
+local M = {}
+
+local Engine = {}
+Engine.__index = Engine
+
+local zap_level -- defined below
+
+function M.new()
+  return setmetatable({
+    ambient = { ambient = 0, impulse = 0 },
+    envelopes = {},
+    gain = {},          -- per effect: shots, explosions, kicks, damage, heartbeat, electric
+    hold_extra = 0,     -- seconds added to every pulse's hold (smoothing)
+  }, Engine)
+end
+
+-- Strength multiplier for an effect, 0 = off, 1 = normal, 2 = double.
+function Engine:set_gain(effect, gain)
+  self.gain[effect] = gain
+end
+
+-- With smoothing on, short events are held a little longer so they still
+-- reach their peak while the output glides up.
+function Engine:set_hold_extra(seconds)
+  self.hold_extra = seconds or 0
+end
+
+local function scaled(self, effect, peak)
+  local g = self.gain[effect]
+  if g == nil then g = 1 end
+  peak = peak * g
+  if peak > 1 then peak = 1 end
+  return peak
+end
+
+-- Steady level for a channel, 0..1. Stays until changed.
+function Engine:set_ambient(channel, level)
+  self.ambient[channel] = level
+end
+
+-- Add a one-shot envelope.
+--   channel  "ambient" or "impulse"
+--   peak     0..1
+--   attack   seconds to rise to peak
+--   hold     seconds at peak
+--   decay    seconds to fall back to 0
+--   delay    seconds before it starts (optional)
+function Engine:pulse(now, channel, peak, attack, hold, decay, delay, effect)
+  if peak <= 0 then return end
+  self.envelopes[#self.envelopes + 1] = {
+    channel = channel, peak = peak, effect = effect,
+    attack = attack or 0, hold = (hold or 0) + self.hold_extra, decay = decay or 0,
+    start = now + (delay or 0),
+  }
+end
+
+local function envelope_level(e, t)
+  if t < 0 then return 0 end
+  if t < e.attack then return e.peak * t / e.attack end
+  t = t - e.attack
+  if t < e.hold then return e.peak end
+  t = t - e.hold
+  if t < e.decay then return e.peak * (1 - t / e.decay) end
+  return nil -- finished
+end
+
+-- Level for every channel at time `now`. With `only` set (a set of effect
+-- names, e.g. { ui = true }), only those pulses count (used while paused).
+function Engine:levels(now, only)
+  local out = { ambient = 0, impulse = 0 }
+  if not only then
+    out.ambient, out.impulse = self.ambient.ambient or 0, self.ambient.impulse or 0
+  end
+  local keep = {}
+  for _, e in ipairs(self.envelopes) do
+    local level = envelope_level(e, now - e.start)
+    if level then
+      keep[#keep + 1] = e
+      if (not only or only[e.effect]) and level > out[e.channel] then out[e.channel] = level end
+    end
+  end
+  self.envelopes = keep
+  if only then return out end
+  local zap = scaled(self, "electric", zap_level(self.zap_share, now))
+  if zap > out.ambient then out.ambient = zap end
+  if self.zap_share and self.zap_share > 0.8 and zap * 0.5 > out.impulse then
+    out.impulse = zap * 0.5
+  end
+  return out
+end
+
+-- Drop everything: ambient levels and pending envelopes.
+function Engine:clear()
+  self.ambient = { ambient = 0, impulse = 0 }
+  self.envelopes = {}
+  self.next_beat = nil
+  self.zap_share = nil
+end
+
+-- Wand shot(s) this frame. power 0..1, count = projectiles fired.
+-- A short tick on the hits motor; multicasts hit a little harder.
+function Engine:shot(now, power, count)
+  local peak = 0.35 + 0.45 * power + math.min(0.2, (count - 1) * 0.04)
+  peak = scaled(self, "shots", math.min(1, peak))
+  self:pulse(now, "impulse", peak, 0.01, 0.05, 0.08)
+end
+
+-- Damage taken. share = damage as a share of max HP.
+-- A spike on the hits motor sized by the hit; big hits and explosions also
+-- push the steady motor so they are felt through the whole toy.
+function Engine:hit(now, share, explosive)
+  local peak = 0.5 + share * 2.5
+  if explosive then peak = peak + 0.2 end
+  peak = scaled(self, "damage", math.min(1, peak))
+  local decay = explosive and 0.9 or 0.35
+  self:pulse(now, "impulse", peak, 0.01, 0.12, decay)
+  if explosive or share >= 0.1 then
+    self:pulse(now, "ambient", peak * 0.8, 0.02, 0.1, decay + 0.3)
+  end
+end
+
+-- How strongly the game shakes the screen for a shake value at a distance.
+-- camera_shake values in the game data: fireball 7.5, grenade 10, rocket 20,
+-- oil barrel 40, nuke 60. 40 and up counts as full strength.
+local function shake_strength(shake, distance, reach)
+  local base = math.min(1, shake / 40)
+  local d = distance / reach
+  return base / (1 + d * d)
+end
+M.shake_strength = shake_strength
+
+-- An explosion on screen. Sized by the game's camera_shake for it and by how
+-- far it was from Minä (bigger blasts carry further).
+--
+-- It moves through the toy: it lands on the hits motor first, then rolls to
+-- the steady motor. Close blasts roll fast, distant ones arrive softer and
+-- roll slower. Big blasts (shake 20+, rockets and up) leave a rumble that
+-- rocks back and forth between the motors and dies out, longer the bigger
+-- the blast.
+function Engine:explosion(now, shake, radius, distance)
+  local strength = shake_strength(shake, distance, 150 + 2 * (radius or 0))
+  if strength < 0.03 then return end
+  local size = math.min(1, shake / 40)
+  local peak = scaled(self, "explosions", math.min(1, 0.25 + 0.75 * strength))
+  if peak <= 0 then return end
+
+  local travel = 0.08 + 0.25 * (1 - math.min(1, strength))   -- seconds tip -> base
+  -- the hit lands
+  self:pulse(now, "impulse", peak, 0.01, 0.05, travel + 0.15)
+  -- and rolls down
+  -- (big blasts end the roll sooner and let the rumble carry the tail)
+  local roll_decay = (size >= 0.5) and 0.3 or (0.25 + size * 0.8)
+  self:pulse(now, "ambient", peak * 0.85, travel * 0.5, 0.06, roll_decay, travel * 0.5)
+
+  -- aftershock rumble for big blasts
+  if size >= 0.5 then
+    local swings = math.floor(2 + size * 4)                  -- rocket 4, barrel/nuke 6
+    local period = 0.16 + 0.06 * (1 - strength)              -- far rumbles are slower
+    for i = 1, swings do
+      local amp = peak * 0.55 * (1 - i / (swings + 1))
+      local channel = (i % 2 == 1) and "impulse" or "ambient"
+      self:pulse(now, channel, amp, 0.04, 0.04, period, travel + 0.15 + i * period)
+    end
+  end
+end
+
+-- Someone else fired something that shakes the screen (camera_shake_when_shot).
+function Engine:shot_shake(now, shake, distance)
+  local strength = math.min(1, shake / 20) / (1 + (distance / 200) ^ 2)
+  if strength < 0.05 then return end
+  self:pulse(now, "impulse", scaled(self, "explosions", 0.2 + 0.5 * strength), 0.01, 0.04, 0.15)
+end
+
+-- Electrocution build-up, 0..1 from the held wand's charge (nil = none).
+-- A buzz on the steady motor that gets stronger and flickers faster as the
+-- charge approaches the zap.
+function Engine:set_electric_charge(share)
+  self.zap_share = share
+end
+
+zap_level = function(share, now)
+  if not share or share <= 0 then return 0 end
+  local rate = 2 + 10 * share                 -- flicker, Hz
+  local base = 0.15 + 0.7 * share
+  local wobble = 0.5 + 0.5 * math.sin(now * rate * 2 * math.pi)
+  return base * (0.6 + 0.4 * wobble)
+end
+
+-- Minä's kick connected. what = 2 for a creature, 1 for an item or prop.
+-- A medium punch: quick rise, short hold, quick fall, on the hits motor.
+function Engine:kick(now, what)
+  local peak = scaled(self, "kicks", (what >= 2) and 0.65 or 0.5)
+  self:pulse(now, "impulse", peak, 0.02, 0.09, 0.12)
+end
+
+-- UI and inventory actions: short clicks on the hits motor. Their strength is
+-- set only by the UI slider (gain "ui"), since they happen very often.
+local UI_PATTERNS = {
+  open   = { "impulse", 0.6, 0.01, 0.05, 0.10 },
+  close  = { "impulse", 0.5, 0.01, 0.04, 0.08 },
+  grab   = { "impulse", 0.8, 0.005, 0.06, 0.06 },
+  drop   = { "impulse", 0.7, 0.005, 0.05, 0.07 },
+  move   = { "impulse", 1.0, 0.005, 0.07, 0.09 },
+  switch = { "impulse", 0.6, 0.005, 0.05, 0.07 },
+}
+function Engine:ui(now, what)
+  local p = UI_PATTERNS[what]
+  if not p then return end
+  local g = self.gain.ui or 0
+  if g <= 0 then return end
+  self:pulse(now, p[1], math.min(1, p[2] * g), p[3], p[4], p[5], nil, "ui")
+end
+
+-- Minä died: a slow, somber wave over about five seconds. A soft swell sinks
+-- through both motors, then echoes bounce between them, each one later,
+-- longer and quieter than the last, like a fading reverb.
+function Engine:death(now)
+  local g = self.gain.death
+  if g == nil then g = 1 end
+  if g <= 0 then return end
+  local function amp(a) return math.min(1, a * g) end
+  self:pulse(now, "ambient", amp(0.55), 0.45, 0.3, 1.3, 0, "death")
+  self:pulse(now, "impulse", amp(0.45), 0.35, 0.2, 1.0, 0.05, "death")
+  local t, period, a = 1.5, 0.45, 0.38
+  for i = 1, 5 do
+    local channel = (i % 2 == 1) and "impulse" or "ambient"
+    self:pulse(now, channel, amp(a), period * 0.4, period * 0.15, period * 0.9, t, "death")
+    t = t + period
+    period = period * 1.25
+    a = a * 0.7
+  end
+end
+
+-- Low-health heartbeat on the steady motor: "lub-dub" every beat_interval.
+-- Call every frame with the current HP share; does nothing above the threshold.
+function Engine:heartbeat(now, hp_share, threshold)
+  if hp_share >= threshold or hp_share <= 0 then
+    self.next_beat = nil
+    return
+  end
+  if self.next_beat and now < self.next_beat then return end
+  -- Faster and stronger the lower the health
+  local urgency = 1 - hp_share / threshold
+  local interval = 1.1 - 0.45 * urgency
+  local peak = scaled(self, "heartbeat", 0.35 + 0.3 * urgency)
+  self:pulse(now, "ambient", peak, 0.02, 0.08, 0.1)
+  self:pulse(now, "ambient", peak * 0.7, 0.02, 0.06, 0.12, 0.22)
+  self.next_beat = now + interval
+end
+
+-- Motor identification test: the ambient motor gives one long buzz, then the
+-- impulse motor gives two short ones.
+function Engine:motor_test(now)
+  self:pulse(now, "ambient", 0.6, 0.05, 0.8, 0.1)
+  self:pulse(now, "impulse", 0.6, 0.02, 0.15, 0.03, 1.4)
+  self:pulse(now, "impulse", 0.6, 0.02, 0.15, 0.03, 1.8)
+end
+
+return M

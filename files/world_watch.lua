@@ -1,0 +1,189 @@
+-- Watches the world around the camera for things the game itself treats as
+-- screen-shaking or dangerous, and reports them with the game's own numbers:
+--
+--  * Explosions: projectiles that explode on death (ProjectileComponent
+--    on_death_explode) and props that explode when destroyed
+--    (ExplodeOnDamageComponent). When one disappears on screen, it exploded;
+--    its config_explosion.camera_shake is how hard the game shakes the screen.
+--  * Shots by others: new on-screen projectiles with camera_shake_when_shot.
+--  * Electrocution build-up: the held wand's ElectricChargeComponent
+--    charge / charge_time_frames (the Electric Charge spell in water).
+--
+-- Runs in init.lua's Lua state. Every lookup goes through pcall so a missing
+-- field in some odd entity never breaks the mod.
+
+local M = {}
+
+local Watch = {}
+Watch.__index = Watch
+
+local PROP_SCAN_INTERVAL = 0.5  -- seconds between full scans for explosive props
+local SCREEN_MARGIN = 40        -- pixels outside the camera that still count as on screen
+
+function M.new()
+  return setmetatable({
+    known = {},        -- entity id -> info table, or false if not interesting
+    tracked = {},      -- entity id -> info for explosives being watched
+    next_prop_scan = 0,
+    first_scan = true,
+  }, Watch)
+end
+
+local function get2(comp, field)
+  local ok, v = pcall(ComponentGetValue2, comp, field)
+  if ok then return v end
+end
+
+local function get_obj2(comp, obj, field)
+  local ok, v = pcall(ComponentObjectGetValue2, comp, obj, field)
+  if ok then return v end
+end
+
+-- Look at an entity once and remember what it is.
+local function inspect(id, player)
+  local proj = EntityGetFirstComponentIncludingDisabled(id, "ProjectileComponent")
+  if proj then
+    local info = { kind = "projectile" }
+    if get2(proj, "on_death_explode") then
+      info.shake = tonumber(get_obj2(proj, "config_explosion", "camera_shake")) or 0
+      info.radius = tonumber(get_obj2(proj, "config_explosion", "explosion_radius")) or 0
+    end
+    info.shot_shake = tonumber(get2(proj, "camera_shake_when_shot")) or 0
+    local who = get2(proj, "mWhoShot")
+    info.by_player = (who ~= nil and who ~= 0 and who == player)
+    if not info.by_player and player and EntityHasTag and EntityHasTag(id, "projectile_player") then
+      -- the shooter may not be filled in yet on the first frame: a player-type
+      -- projectile right next to Minä is Minä's
+      local x, y = EntityGetTransform(id)
+      local px, py = EntityGetTransform(player)
+      if (x - px) ^ 2 + (y - py) ^ 2 < 40 * 40 then info.by_player = true end
+    end
+    -- same strength formula as the shot hook (player_shot.lua)
+    local power = 0.3
+    local damage = tonumber(get2(proj, "damage")) or 0
+    power = power + math.min(0.4, damage * 0.4)
+    if info.radius and info.radius > 0 then power = power + math.min(0.3, info.radius / 60) end
+    power = power + math.min(0.4, info.shot_shake / 20)
+    info.shot_power = math.min(1, power)
+    return info
+  end
+  local eod = EntityGetFirstComponentIncludingDisabled(id, "ExplodeOnDamageComponent")
+  if eod then
+    return {
+      kind = "prop",
+      shake = tonumber(get_obj2(eod, "config_explosion", "camera_shake")) or 0,
+      radius = tonumber(get_obj2(eod, "config_explosion", "explosion_radius")) or 0,
+    }
+  end
+  return false
+end
+
+local function on_screen(x, y, bx, by, bw, bh)
+  return x >= bx - SCREEN_MARGIN and x <= bx + bw + SCREEN_MARGIN
+     and y >= by - SCREEN_MARGIN and y <= by + bh + SCREEN_MARGIN
+end
+
+-- Returns a list of events since the last call:
+--   { type = "explosion", shake = n, radius = n, distance = px }
+--   { type = "shot_shake", shake = n, distance = px }
+--   { type = "own_shot", power = 0..1 }   a new projectile fired by Minä
+function Watch:update(now, player)
+  local events = {}
+  local bx, by, bw, bh = GameGetCameraBounds()
+  local cx, cy = bx + bw / 2, by + bh / 2
+  local px, py = cx, cy
+  if player then px, py = EntityGetTransform(player) end
+  local scan_radius = math.sqrt(bw * bw + bh * bh) / 2 + SCREEN_MARGIN
+
+  local function consider(id)
+    local info = self.known[id]
+    if info == nil then
+      info = inspect(id, player)
+      self.known[id] = info
+      -- A brand-new projectile that shakes the screen when fired (not the
+      -- player's own: those come through the shot hook).
+      if info and info.kind == "projectile" and info.by_player and not self.first_scan then
+        events[#events + 1] = { type = "own_shot", power = info.shot_power }
+      elseif info and info.kind == "projectile" and info.shot_shake > 0
+         and not info.by_player and not self.first_scan then
+        local x, y = EntityGetTransform(id)
+        events[#events + 1] = { type = "shot_shake", shake = info.shot_shake,
+          distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2) }
+      end
+    end
+    if info and (info.shake or 0) > 0 and not self.tracked[id] then
+      self.tracked[id] = info
+    end
+  end
+
+  -- Projectiles every call; everything else (explosive props) less often.
+  for _, id in ipairs(EntityGetInRadiusWithTag(cx, cy, scan_radius, "projectile") or {}) do
+    consider(id)
+  end
+  if now >= self.next_prop_scan then
+    self.next_prop_scan = now + PROP_SCAN_INTERVAL
+    for _, id in ipairs(EntityGetInRadius(cx, cy, scan_radius) or {}) do
+      consider(id)
+    end
+  end
+  self.first_scan = false
+
+  -- Update tracked explosives; a vanished one on screen has exploded.
+  for id, info in pairs(self.tracked) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      info.x, info.y = x, y
+      if not on_screen(x, y, bx, by, bw, bh) and info.kind == "projectile" then
+        -- flew off screen; forget it (its explosion would not shake us)
+        self.tracked[id] = nil
+      end
+    else
+      self.tracked[id] = nil
+      self.known[id] = nil
+      if info.x and on_screen(info.x, info.y, bx, by, bw, bh) then
+        events[#events + 1] = {
+          type = "explosion", shake = info.shake, radius = info.radius,
+          distance = math.sqrt((info.x - px) ^ 2 + (info.y - py) ^ 2),
+        }
+      end
+    end
+  end
+
+  -- Forget entities that are gone so the cache does not grow forever.
+  self.cleanup_counter = (self.cleanup_counter or 0) + 1
+  if self.cleanup_counter >= 300 then
+    self.cleanup_counter = 0
+    for id in pairs(self.known) do
+      if not self.tracked[id] and not EntityGetIsAlive(id) then self.known[id] = nil end
+    end
+  end
+
+  return events
+end
+
+-- Electrocution build-up for the held item, 0..1 (nil if nothing is charging).
+-- Uses the Electric Charge spell's ElectricChargeComponent on the wand's cards.
+function M.electric_charge(player)
+  if not player then return nil end
+  local inv = EntityGetFirstComponentIncludingDisabled(player, "Inventory2Component")
+  if not inv then return nil end
+  local item = get2(inv, "mActiveItem")
+  if not item or item == 0 then return nil end
+
+  local best = nil
+  local function check(entity)
+    for _, comp in ipairs(EntityGetComponentIncludingDisabled(entity, "ElectricChargeComponent") or {}) do
+      local charge = tonumber(get2(comp, "charge")) or 0
+      local full = tonumber(get2(comp, "charge_time_frames")) or 0
+      if full > 0 then
+        local share = math.max(0, math.min(1, charge / full))
+        if not best or share > best then best = share end
+      end
+    end
+  end
+  check(item)
+  for _, child in ipairs(EntityGetAllChildren(item) or {}) do check(child) end
+  return best
+end
+
+return M
