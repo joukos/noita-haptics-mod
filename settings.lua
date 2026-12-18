@@ -127,7 +127,7 @@ mod_settings = {
   {
     id = "ui_feedback",
     ui_name = "UI and inventory clicks",
-    ui_description = "Short clicks when you open the inventory, grab or drop items, move spells or switch wands.",
+    ui_description = "Short clicks when you open or close the inventory, move items or spells, or switch wands.",
     value_default = false,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },

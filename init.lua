@@ -190,8 +190,14 @@ end
 -- pause menu). With the inventory open it also offers [Toys].
 local gui = nil
 local in_world_update = false
+local function inventory_open()
+  if GameIsInventoryOpen then return GameIsInventoryOpen() and true or false end
+  return S.paused and S.inventory_pause
+end
+
 local function draw_panel(t)
-  local in_inventory = S.paused and S.inventory_pause
+  -- The inventory may or may not pause the game; ask the game directly.
+  local in_inventory = inventory_open()
   if not (in_world_update or in_inventory) or not GuiCreate then
     S.panel_open = false
     return false, false
@@ -215,7 +221,7 @@ local function draw_panel(t)
   local test = GuiButton(gui, 7301, x + 125, y, "[Test]")
   local stop = GuiButton(gui, 7302, x + 158, y, "[Stop]")
   if in_inventory then
-    if GuiButton(gui, 7303, x + 88, y, S.panel_open and "[Hide]" or "[Toys]") then
+    if GuiButton(gui, 7303, x + 125, y - 11, S.panel_open and "[Hide toys]" or "[Toys]") then
       S.panel_open = not S.panel_open
     end
   end

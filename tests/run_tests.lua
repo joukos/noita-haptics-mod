@@ -806,10 +806,10 @@ local open_peak = pause_frames(20)
 check(open_peak > 0.2 and open_peak <= 0.35, "opening the inventory clicks at the UI strength (" .. open_peak .. ")")
 check(pause_frames(20) == 0, "then quiet")
 
--- Grab and drop with the mouse
+-- A plain click (empty space, the mod's panel) is not an inventory action
 mouse.down = true
 local grab_peak = pause_frames(15)
-check(grab_peak > 0.3, "grabbing an item clicks (" .. grab_peak .. ")")
+check(grab_peak == 0, "a plain click in the inventory is silent (" .. grab_peak .. ")")
 -- moving the spell to another slot, then releasing
 world.slots[1003] = { 3, 0 }
 mouse.down = false
@@ -1017,7 +1017,7 @@ check(pk[5][0] >= 0.4, "one-motor toy feels the shot too (" .. pk[5][0] .. ")")
 frame(60)
 
 -- 36. The panel opens from [Toys] with the inventory open
-OnPausedChanged(true, true)
+world.inventory_open = true; OnPausedChanged(true, true)
 local function pause_frame(n)
   for _ = 1, (n or 1) do clock = clock + 1 / 60; OnPausePreUpdate() end
 end
@@ -1070,7 +1070,7 @@ click("Wand shots:", 1, "right", "imgbtn")
 held[225] = nil
 pause_frame(1)
 check(find_widget("Wand shots: 100% (from Mod Settings)", 1, "imgbtn"), "shift+right click returns to Mod Settings")
-OnPausedChanged(false, false)
+world.inventory_open = false; OnPausedChanged(false, false)
 frame(60)
 pk = device_peaks(0, function() explode(703, 30, 0, 20, 30, true) end)
 check(pk[4][1] >= 0.5, "first toy feels the explosion (" .. pk[4][1] .. ")")
@@ -1110,7 +1110,7 @@ local clip = loaded["mods/noita_haptics/files/clipboard.lua"]
 local clip_text
 clip.set = function(t) clip_text = t return true end
 clip.get = function() return clip_text end
-OnPausedChanged(true, true)
+world.inventory_open = true; OnPausedChanged(true, true)
 pause_frame(2)
 if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
 click("Partner Toy", 1, "left", "button")      -- pick the partner's row
@@ -1131,7 +1131,7 @@ check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "reset r
 -- 41. Per-toy Test buzzes only that toy
 local start = #server.sent
 click("Test this toy only", 2, "left", "button")
-OnPausedChanged(false, false)
+world.inventory_open = false; OnPausedChanged(false, false)
 frame(150)
 local t4, t5 = 0, 0
 for _, cmd in ipairs(scalar_cmds_since(start)) do
@@ -1142,17 +1142,29 @@ end
 check(t5 >= 0.5 and t4 == 0, "test buzzes only the chosen toy (" .. t4 .. ", " .. t5 .. ")")
 
 -- 42. Overall strength scales one toy only
-OnPausedChanged(true, true)
+world.inventory_open = true; OnPausedChanged(true, true)
 pause_frame(2)
 if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
 for _ = 1, 10 do click("<", 2, "left", "button") end
 pause_frame(1)
 check(find_widget("Overall strength 50%", 1, "button"), "partner's overall strength at 50%")
-OnPausedChanged(false, false)
+world.inventory_open = false; OnPausedChanged(false, false)
 frame(60)
 pk = device_peaks(30, function() shot(1000) end)
 check(pk[5][0] > 0 and pk[5][0] <= pk[4][1] * 0.6, "partner's toy plays at half strength (" .. pk[5][0] .. " vs " .. pk[4][1] .. ")")
 frame(60)
+
+-- 43. [Toys] also shows if the inventory doesn't pause the game
+world.inventory_open = true
+frame(2)
+local seen = false
+for _, w in ipairs(widgets) do if w.label == "[Toys]" or w.label == "[Hide toys]" then seen = true end end
+check(seen, "[Toys] shows with the inventory open during world updates")
+world.inventory_open = false
+frame(2)
+seen = false
+for _, w in ipairs(widgets) do if w.label == "[Toys]" then seen = true end end
+check(not seen, "[Toys] hides when the inventory closes")
 
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))

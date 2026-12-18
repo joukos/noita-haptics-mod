@@ -1,4 +1,4 @@
-# Noita Haptics (milestone 4, build 2: per-toy settings)
+# Noita Haptics (milestone 4, build 3: per-toy settings)
 
 Connects Noita to a Buttplug.io device through Intiface Central.
 
@@ -31,8 +31,8 @@ the mod uses it.
 - **Death**: a slow, somber wave over about five seconds: a soft swell sinks
   through both motors, then quieter and slower echoes bounce between them.
 - **UI and inventory clicks** (off by default): short clicks on the "hits"
-  motor when you open or close the inventory, grab or drop an item, move a
-  spell or item to another slot, or switch wands. They come through even while
+  motor when you open or close the inventory, move a spell or item to another
+  slot, or switch wands. Plain clicks don't vibrate. They come through even while
   the inventory pauses the game; everything else stays quiet then.
 - **Low health**: a heartbeat on the "steady" motor below 25% health, faster
   and stronger as health drops.
@@ -84,8 +84,8 @@ Every vibrating toy connected in Intiface Central plays along. A toy with one
 motor plays whichever of the steady and hits channels is stronger; a toy with
 three or more motors plays hits on one motor and steady on the rest.
 
-To set each toy separately, open the inventory and click **[Toys]** next to the
-status line in the bottom-right corner. The panel has one row per toy and one
+To set each toy separately, open the inventory and click **[Toys]**, just above
+the status line's [Test] button in the bottom-right corner. The panel has one row per toy and one
 column per kind of event (hover an icon for its name):
 
 - **Cells**: left click +10%, right click -10%. Shift+left click turns the
@@ -162,7 +162,7 @@ Files:
 - `files/haptics.lua`: engine with an "ambient" and an "impulse" channel, attack/hold/decay envelopes, and the shot, hit and heartbeat patterns
 - `files/world_watch.lua`: watches on-screen explosives and screen-shaking shots, and reads the held wand's electric charge
 - `files/kick_marker.xml`, `files/kick_marker.lua`: added to the player's kick list; the game spawns it at the kick point and it checks what the kick hit
-- `files/ui_watch.lua`: watches inventory open/close, mouse grab/drop, slot changes and wand switching
+- `files/ui_watch.lua`: watches inventory open/close, slot changes and wand switching
 - `files/player_shot.lua`, `files/player_damage.lua`: hook scripts attached to the player as LuaComponents. They run in their own Lua states and report to `init.lua` through game globals.
 - `files/pollnet_ffi.lua`: FFI binding for pollnet's WebSocket client
 - `files/json.lua`: small JSON encoder/decoder
