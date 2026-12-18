@@ -11,6 +11,10 @@ It talks to [Intiface Central](https://intiface.com/central/), so it works with
 any vibrating toy Intiface supports, and with several toys at once, each with
 its own settings. It runs on Windows and on Linux through Proton.
 
+> **Beta.** Tested on Windows with a Satisfyer Plug-ilicious 2. Linux
+> through Proton and other toys should work but haven't been tried yet.
+> Reports are very welcome: see [Reporting problems](#reporting-problems).
+
 Wherever the game has its own number for something (how hard an explosion
 shakes the screen, how charged your wand is, how far you fell), the mod uses
 that number, so what you feel matches what you see.
@@ -148,6 +152,16 @@ noticeable extra lag.
   or lower **Updates per second**. When a toy drops, the mod asks Intiface to
   look for it again, so it comes back without restarting anything.
 - Every Haptics message also goes to `logger.txt` in the Noita folder.
+
+## Reporting problems
+
+Open an issue with what happened, your setup (Windows or Linux, toy, where
+Intiface runs) and the `Haptics` lines from `logger.txt`, written with
+**Log events** turned on. The issue form asks for all of it.
+
+Note: the mod can't go on the Steam Workshop. It needs unsafe mods to talk to
+Intiface, and Noita's Workshop doesn't take mods that ask for that, so it's
+installed by hand from the releases here.
 
 ## Developing
 

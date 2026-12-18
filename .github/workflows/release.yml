@@ -41,5 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A tag with a dash (v0.4.0-beta.1) makes a pre-release.
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" "noita_haptics-${GITHUB_REF_NAME}.zip" \
-            --title "Noita Haptics $GITHUB_REF_NAME" --generate-notes
+            --title "Noita Haptics $GITHUB_REF_NAME" --generate-notes $pre
