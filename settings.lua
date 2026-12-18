@@ -63,6 +63,17 @@ mod_settings = {
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },
   {
+    id = "gain_quakes",
+    ui_name = "Earthquakes and big events",
+    ui_description = "A tremor rocking between the motors for the game's own long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, and the Earthquake spell. Sized by the game's shake strength and distance. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
+    value_default = 1,
+    value_min = 0,
+    value_max = 2,
+    value_display_multiplier = 100,
+    value_display_formatting = " $0%",
+    scope = MOD_SETTING_SCOPE_RUNTIME,
+  },
+  {
     id = "gain_kicks",
     ui_name = "Kicks",
     ui_description = "A medium punch when Mina's kick connects with a creature, item or prop. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",

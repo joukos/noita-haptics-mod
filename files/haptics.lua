@@ -192,6 +192,31 @@ function Engine:explosion(now, shake, radius, distance)
   end
 end
 
+-- An earthquake or another long screen shake (the game's scripted shakes, the
+-- Earthquake spell). size 0..1. A tremor that rocks between the motors: it
+-- swells in fast, then shakes for about 1 to 3 seconds, longer and harder for
+-- bigger quakes, and dies out.
+function Engine:quake(now, size)
+  size = math.max(0, math.min(1, size))
+  if size < 0.03 then return end
+  local E = "quakes"
+  local duration = 0.8 + 2.2 * size
+  local peak = 0.35 + 0.65 * size
+  -- a low rumble under it all on the steady motor
+  self:pulse(now, "ambient", peak * 0.6, 0.15, duration * 0.5, duration * 0.5, nil, E)
+  -- and tremors rocking between the motors
+  local period = 0.11 + 0.05 * (1 - size)
+  local t, i = 0, 0
+  while t < duration do
+    local fade = (t < 0.2) and (0.5 + 2.5 * t) or (1 - (t - 0.2) / (duration - 0.2) * 0.85)
+    local channel = (i % 2 == 0) and "impulse" or "ambient"
+    local jitter = 0.85 + 0.15 * math.sin(i * 2.7)
+    self:pulse(now, channel, peak * fade * jitter, 0.02, 0.03, period * 0.8, t, E)
+    t = t + period
+    i = i + 1
+  end
+end
+
 -- Someone else fired something that shakes the screen (camera_shake_when_shot).
 function Engine:shot_shake(now, shake, distance)
   local strength = math.min(1, shake / 20) / (1 + (distance / 200) ^ 2)

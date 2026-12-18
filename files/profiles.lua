@@ -27,9 +27,13 @@ M.FIELDS = {
   { id = "idle",       kind = "level", label = "Idle hum",       icon = "idle", step = 0.02, max = 0.3 },
   { id = "all",        kind = "level", label = "Overall strength", step = 0.05, max = 1 },
   { id = "hits",       kind = "motor", label = "Hits on motor" },
+  -- Newer fields go last so older share codes still read (they just lack them).
+  { id = "quakes",     kind = "gain",  label = "Earthquakes and big events", icon = "quake", column = 2.5 },
 }
+-- Panel column order: fields with an icon, by `column` (default: list order).
 local BY_ID = {}
 for i, f in ipairs(M.FIELDS) do
+  f.column = f.column or i
   if f.kind == "gain" then f.step, f.max = 0.1, 2 end
   f.pos = i
   BY_ID[f.id] = f
@@ -65,10 +69,12 @@ function M.new(stored)
     local body = stored:match("^v1;(.*)$") or ""
     for entry in body:gmatch("[^|]+") do
       local name, vals = entry:match("^(.-)=(.*)$")
-      if name and #vals == #M.FIELDS then
+      -- (stored by an older version: fewer fields, the rest follow defaults)
+      if name and #vals >= 1 and #vals <= #M.FIELDS then
         local key = unescape(name)
         local t = {}
         for i, f in ipairs(M.FIELDS) do
+          if i > #vals then break end
           local c = vals:sub(i, i)
           local n = DIGITS:find(c, 1, true)
           if n then t[f.id] = from_index(f, n - 1) end
@@ -188,10 +194,13 @@ function M.decode(text)
   local s = text:upper():gsub("%s", "")
   local body = s:match("NH1%-(%w+)")
   if not body then return nil, "not a Noita Haptics code" end
-  if #body < #M.FIELDS + 1 then return nil, "the code is too short" end
-  body = body:sub(1, #M.FIELDS + 1)
+  -- The first code version had 11 fields; later ones add fields at the end.
+  if #body < 12 then return nil, "the code is too short" end
+  if #body > #M.FIELDS + 1 then body = body:sub(1, #M.FIELDS + 1) end
+  local count = #body - 1
   local values, sum = {}, 0
   for i, f in ipairs(M.FIELDS) do
+    if i > count then break end
     local n = DIGITS:find(body:sub(i, i), 1, true)
     if not n then return nil, "the code has a wrong letter" end
     n = n - 1
@@ -205,7 +214,8 @@ function M.decode(text)
   return values
 end
 
--- Give a toy every value from a code.
+-- Give a toy every value from a code (values an older code lacks follow the
+-- Mod Settings).
 function Profiles:apply(key, values)
   for _, f in ipairs(M.FIELDS) do self:set(key, f.id, values[f.id]) end
 end

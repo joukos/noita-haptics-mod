@@ -28,6 +28,7 @@ function M.setup(profiles_module)
   for _, f in ipairs(profiles_module.FIELDS) do
     if f.icon then fields[#fields + 1] = f end
   end
+  table.sort(fields, function(a, b) return a.column < b.column end)
   M.FIELD_BY_ID = profiles_module.BY_ID
 end
 
@@ -123,7 +124,7 @@ end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 440
+M.WIDTH = 462
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end

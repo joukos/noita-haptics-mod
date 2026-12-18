@@ -15,6 +15,16 @@ local function setting(name, default)
   return v
 end
 
+-- Scripted screen shakes (earthquakes, rains, bosses): hook the game's scripts
+-- now, because their files can only be changed while mods load.
+do
+  local ok, hook = pcall(dofile_once, MOD_PATH .. "files/shake_hook.lua")
+  if ok and type(hook) == "table" then
+    local done, n = pcall(hook.install)
+    if done then print("Haptics: screen-shake hook in " .. tostring(n) .. " game scripts") end
+  end
+end
+
 -- Key codes (SDL scancodes). Prefer the game's own names when available.
 pcall(dofile_once, "data/scripts/debug/keycodes.lua")
 local KEY_TEST = Key_HOME or 74
@@ -84,6 +94,7 @@ local function setup()
   end
   print("Haptics: pollnet " .. net.version .. (net.pinned and " (pinned)" or " (not pinned)"))
 
+  S.haptics = haptics
   S.engine = haptics.new()
   S.client = buttplug.new({
     json = json,
@@ -102,7 +113,7 @@ local function read_settings(t)
   S.stop_on_pause = setting("stop_on_pause", true) and true or false
   S.show_panel = setting("status_outside_inventory", false) and true or false
   S.client:set_rate(tonumber(setting("update_rate", 10)) or 10)
-  for _, effect in ipairs({ "shots", "explosions", "kicks", "damage", "heartbeat", "electric", "death" }) do
+  for _, effect in ipairs({ "shots", "explosions", "quakes", "kicks", "damage", "heartbeat", "electric", "death" }) do
     local g = tonumber(setting("gain_" .. effect, 1)) or 1
     S.gains[effect] = g
     S.engine:set_gain(effect, g)
@@ -287,6 +298,7 @@ local function read_game_events(t)
   local hit = take_global("noita_haptics_hit")
   local explosive = take_global("noita_haptics_hit_explosion") > 0
   local kick = take_global("noita_haptics_kick")
+  local quake = take_global("noita_haptics_quake")
 
   if S.muted then return end
   if shots > 0 then
@@ -297,6 +309,12 @@ local function read_game_events(t)
   if hit > 0 then
     S.engine:hit(t, hit, explosive)
     debug_log("hit %.0f%% of max hp%s", hit * 100, explosive and " (explosion)" or "")
+  end
+  if quake > 0 then
+    -- the game's scripted shakes: 40 = Holy Mountain collapse, 150 = its
+    -- full temple quake, 15 = meteor rain (already lessened by distance)
+    S.engine:quake(t, math.min(1, quake / 100))
+    debug_log("scripted screen shake, strength %.1f", quake)
   end
   if kick > 0 then
     S.engine:kick(t, kick)
@@ -326,6 +344,10 @@ local function read_game_events(t)
     if ev.type == "explosion" then
       S.engine:explosion(t, ev.shake, ev.radius, ev.distance)
       debug_log("explosion shake %.1f radius %d at %d px", ev.shake, ev.radius or 0, ev.distance)
+    elseif ev.type == "quake" then
+      -- the Earthquake spell: sized like an oil barrel blast at that distance
+      S.engine:quake(t, S.haptics.shake_strength(30, ev.distance, 300))
+      debug_log("earthquake spell at %d px", ev.distance)
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)

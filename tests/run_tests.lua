@@ -1049,7 +1049,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 18, "nine event cells per toy (" .. cells .. ")")
+check(cells == 20, "ten event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -1183,6 +1183,73 @@ frame(2)
 check(has_text("^Haptics:") and find_widget("[Toys]", 1, "button"), "status line and [Toys] show with the inventory open")
 world.inventory_open = false
 frame(2)
+
+-- 45. Scripted screen shakes: the hook line wraps GameScreenshake in a game script
+local shake_hook = dofile("files/shake_hook.lua")
+local files_content = { ["data/scripts/buildings/altar_collapse.lua"] = "-- collapse\nfunction collapse() GameScreenshake( 40 ) end\n" }
+ModTextFileGetContent = function(f) return files_content[f] end
+ModTextFileSetContent = function(f, c) files_content[f] = c end
+check(shake_hook.install() == 1, "hooks the scripts that exist")
+check(shake_hook.install() == 0, "never hooks a script twice")
+local hooked = files_content["data/scripts/buildings/altar_collapse.lua"]
+check(select(2, hooked:gsub("\n", "")) == 2, "hook adds no lines (error line numbers stay right)")
+local real_calls = {}
+local env = setmetatable({
+  GameScreenshake = function(...) real_calls[#real_calls + 1] = { n = select("#", ...), ... } end,
+  GameGetCameraPos = function() return 0, 0 end,
+}, { __index = _G })
+local chunk = assert(loadstring(hooked))
+setfenv(chunk, env)
+chunk()
+env.collapse()
+check(#real_calls == 1 and real_calls[1].n == 1 and real_calls[1][1] == 40, "game's own shake still runs with the same arguments")
+check(tonumber(globals["noita_haptics_quake"]) == 40, "shake strength reported (" .. tostring(globals["noita_haptics_quake"]) .. ")")
+env.GameScreenshake(30, 600, 0)                      -- far away, weaker than the 40 already noted
+check(tonumber(globals["noita_haptics_quake"]) == 40, "a weaker far shake doesn't replace a stronger one")
+check(#real_calls == 2 and real_calls[2].n == 3, "calls with a position pass it on")
+globals["noita_haptics_quake"] = "0"
+env.GameScreenshake(150)
+-- the mod turns it into a tremor across both motors for a couple of seconds
+local qs = #server.sent
+frame(30)
+local q4a, q4b, q5, last_t = 0, 0, 0, 0
+local t_start = clock
+frame(150)
+for _, cmd in ipairs(scalar_cmds_since(qs)) do
+  for _, sc in ipairs(cmd.Scalars) do
+    if cmd.DeviceIndex == 4 and sc.Index == 0 then q4a = math.max(q4a, sc.Scalar) end
+    if cmd.DeviceIndex == 4 and sc.Index == 1 then q4b = math.max(q4b, sc.Scalar) end
+    if cmd.DeviceIndex == 5 then q5 = math.max(q5, sc.Scalar) end
+  end
+end
+check(q4a >= 0.5 and q4b >= 0.5, "a big scripted quake rocks both motors (" .. q4a .. ", " .. q4b .. ")")
+check(q5 > 0, "the partner's toy feels it too")
+frame(120)
+
+-- 46. The Earthquake spell's effect appearing on screen
+EntityGetFilename = function(id) return (world.filenames or {})[id] or "" end
+world.filenames = { [710] = "data/entities/projectiles/deck/crumbling_earth_effect.xml" }
+pk = device_peaks(90, function() place(710, 40, 0, { projectile_player = true }) end)
+check(pk[4][0] >= 0.4 and pk[4][1] >= 0.4, "the Earthquake spell rumbles (" .. pk[4][0] .. ", " .. pk[4][1] .. ")")
+world.entities[710].alive = false
+frame(120)
+-- quakes off for the partner in the panel
+settings["noita_haptics.gain_quakes"] = 0
+clock = clock + 1.1
+frame(2)
+globals["noita_haptics_quake"] = "150"
+pk = device_peaks(60)
+check(pk[4][0] == 0 and pk[5][0] == 0, "0% in Mod Settings turns quakes off")
+settings["noita_haptics.gain_quakes"] = nil
+clock = clock + 1.1
+frame(2)
+
+-- 47. Older share codes (11 values) still paste; the new value follows defaults
+local old = profiles.decode("NH1-AAAAAAA62K2K")
+check(old and old.shots == 1 and old.quakes == nil, "an older code still reads")
+check(#profiles.encode(profiles.new():resolve("x", { shots = 1, explosions = 1, kicks = 1, damage = 1, heartbeat = 1, electric = 1, death = 1, ui = 0, idle = 0, all = 1, hits = 2, quakes = 1 })) == 4 + #profiles.FIELDS + 1, "new codes carry every value")
+local Pold = profiles.new("v1;Old toy=AAAAAAA62K2")
+check(Pold:get("Old toy", "ui", {}) == 0.3, "settings stored by the older version still load")
 
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
