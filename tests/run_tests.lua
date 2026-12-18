@@ -560,10 +560,17 @@ world.charges[701].charge = 110
 local high = peaks_during(60)
 check(low[0] > 0.1 and high[0] > low[0] + 0.3, "buzz grows with charge (" .. low[0] .. " -> " .. high[0] .. ")")
 check(table.concat(gui_texts, " "):find("zap 9%d%%"), "panel shows the charge")
+-- the zap: charge resets from nearly full -> a hard jolt on both motors
+world.charges[701].charge = 0
+local jolt = peaks_during(20)
+check(jolt[0] >= 0.9 and jolt[1] >= 0.9, "the zap is a full-strength jolt on both motors (" .. jolt[0] .. ", " .. jolt[1] .. ")")
+world.charges[701].charge = 110
+frame(60)
 world.held = 0
 frame(5)
 p = peaks_during(30)
 check(p[0] == 0, "buzz stops when the wand is put away")
+check(p[1] == 0, "putting the wand away is not a zap")
 
 -- 25. Kick hook is installed, kept, and re-added after a perk wipes it
 check(world.kick_entities:find("crack_ice.xml", 1, true) and world.kick_entities:find("kick_marker.xml", 1, true),

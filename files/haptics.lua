@@ -206,6 +206,16 @@ function Engine:set_electric_charge(share)
   self.zap_share = share
 end
 
+-- The zap itself: a fast, hard jolt through both motors, then two quick
+-- crackles on the hits motor as the discharge dies out.
+function Engine:zap(now)
+  local E = "electric"
+  self:pulse(now, "impulse", 1.0, 0.005, 0.12, 0.12, nil, E)
+  self:pulse(now, "ambient", 1.0, 0.005, 0.10, 0.18, nil, E)
+  self:pulse(now, "impulse", 0.65, 0.005, 0.03, 0.05, 0.30, E)
+  self:pulse(now, "impulse", 0.45, 0.005, 0.03, 0.05, 0.42, E)
+end
+
 zap_level = function(share, now)
   if not share or share <= 0 then return 0 end
   local rate = 2 + 10 * share                 -- flicker, Hz

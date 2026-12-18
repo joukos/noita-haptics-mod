@@ -98,7 +98,7 @@ mod_settings = {
   {
     id = "gain_electric",
     ui_name = "Electrocution build-up",
-    ui_description = "Holding a wand with Electric Charge in liquid: a buzz that grows and flickers faster as the charge nears the zap. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
+    ui_description = "Holding a wand with Electric Charge in liquid: a buzz that grows and flickers faster as the charge nears the zap, then a hard jolt on both motors when it zaps. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,

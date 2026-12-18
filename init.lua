@@ -336,7 +336,21 @@ local function read_game_events(t)
     S.engine:shot(t, own_power, own_count)
     debug_log("shot x%d power %.2f (seen on screen, hook was silent)", own_count, own_power)
   end
-  S.zap = S.world_watch.electric_charge(player)
+  local charge = S.world_watch.electric_charge(player)
+  -- The zap: the charge counter jumps back down from (nearly) full while the
+  -- wand is still held. Also a jolt when it first reaches full, in case the
+  -- game holds it there while discharging; never two jolts within 0.5 s.
+  local before = S.zap
+  if charge and before then
+    local reset = before >= 0.8 and before - charge >= 0.5
+    local full = charge >= 0.99 and before < 0.99
+    if (reset or full) and t - (S.last_zap or -1) >= 0.5 then
+      S.last_zap = t
+      S.engine:zap(t)
+      debug_log("electric zap (charge %.0f%% -> %.0f%%)", before * 100, charge * 100)
+    end
+  end
+  S.zap = charge
   S.engine:set_electric_charge(S.zap)
 end
 

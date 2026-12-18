@@ -1,4 +1,4 @@
-# Noita Haptics (milestone 4: per-toy settings)
+# Noita Haptics (milestone 4, build 2: per-toy settings)
 
 Connects Noita to a Buttplug.io device through Intiface Central.
 

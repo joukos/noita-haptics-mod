@@ -21,7 +21,7 @@ M.FIELDS = {
   { id = "kicks",      kind = "gain",  label = "Kicks",          icon = "kick" },
   { id = "damage",     kind = "gain",  label = "Damage taken",   icon = "hurt" },
   { id = "heartbeat",  kind = "gain",  label = "Low health heartbeat", icon = "beat" },
-  { id = "electric",   kind = "gain",  label = "Electric charge", icon = "zap" },
+  { id = "electric",   kind = "gain",  label = "Electric charge and zap", icon = "zap" },
   { id = "death",      kind = "gain",  label = "Death wave",     icon = "death" },
   { id = "ui",         kind = "level", label = "Inventory clicks", icon = "ui", step = 0.05, max = 1 },
   { id = "idle",       kind = "level", label = "Idle hum",       icon = "idle", step = 0.02, max = 0.3 },
