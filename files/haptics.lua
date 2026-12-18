@@ -169,6 +169,21 @@ function Engine:lightning(now, strength)
   self:pulse(now, "ambient", 0.5 * s, 0.08, 0.12, 0.55, 0.2, E)
 end
 
+-- A tentacle lashing out: it uncoils on the steady motor, snaps hard on the
+-- hits motor as it strikes, then writhes back between the motors.
+function Engine:tentacle(now)
+  local E = "shots"
+  self:pulse(now, "ambient", 0.55, 0.09, 0.02, 0.12, nil, E)
+  self:pulse(now, "impulse", 0.95, 0.004, 0.06, 0.1, 0.1, E)
+  self:pulse(now, "ambient", 0.6, 0.004, 0.05, 0.15, 0.1, E)
+  local t, a = 0.3, 0.45
+  for i = 1, 3 do
+    local channel = (i % 2 == 1) and "ambient" or "impulse"
+    self:pulse(now, channel, a, 0.04, 0.03, 0.09, t, E)
+    t, a = t + 0.13, a * 0.7
+  end
+end
+
 -- Damage taken. share = damage as a share of max HP.
 -- A spike on the hits motor sized by the hit; big hits and explosions also
 -- push the steady motor so they are felt through the whole toy.

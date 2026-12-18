@@ -30,6 +30,15 @@ function shot(projectile_entity_id)
     if is_lightning then GlobalsSetValue("noita_haptics_shot_lightning", "1") end
   end)
 
+  -- Tentacles (Summon Tentacle, its timer version, Tentacle Portal): their
+  -- damage is melee, not the projectile damage read above, so they would
+  -- only tick. Report them by the spell's file.
+  pcall(function()
+    if not EntityGetFilename then return end
+    local name = (EntityGetFilename(projectile_entity_id) or ""):match("([^/]*)%.xml$") or ""
+    if name:find("tentacle", 1, true) then GlobalsSetValue("noita_haptics_shot_tentacle", "1") end
+  end)
+
   local count = tonumber(GlobalsGetValue("noita_haptics_shot_count", "0")) or 0
   local best = tonumber(GlobalsGetValue("noita_haptics_shot_power", "0")) or 0
   GlobalsSetValue("noita_haptics_shot_count", tostring(count + 1))

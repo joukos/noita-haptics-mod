@@ -358,6 +358,7 @@ local function read_game_events(t)
   local shots = take_global("noita_haptics_shot_count")
   local shot_power = take_global("noita_haptics_shot_power")
   local lightning = take_global("noita_haptics_shot_lightning") > 0
+  local tentacle = take_global("noita_haptics_shot_tentacle") > 0
   local hit = take_global("noita_haptics_hit")
   local explosive = take_global("noita_haptics_hit_explosion") > 0
   local kick = take_global("noita_haptics_kick")
@@ -376,6 +377,10 @@ local function read_game_events(t)
     if lightning then
       S.engine:lightning(t, 1)
       debug_log("lightning bolt")
+    end
+    if tentacle then
+      S.engine:tentacle(t)
+      debug_log("tentacle")
     end
   end
   if hit > 0 then

@@ -1617,6 +1617,20 @@ do
   frame(30)
 end
 
+-- 54b. Tentacles: a lash and a snap
+do
+  world.projectiles[742] = { damage = 0, radius = 0 }
+  world.filenames[742] = "data/entities/projectiles/deck/tentacle.xml"
+  local lash = device_peaks(60, function() shot(742) end)
+  check(lash[4][0] >= 0.5 and lash[4][1] >= 0.9, "a tentacle lashes on both motors (" .. lash[4][0] .. ", " .. lash[4][1] .. ")")
+  frame(30)
+  world.projectiles[743] = { damage = 0, radius = 0 }
+  world.filenames[743] = "data/entities/projectiles/deck/light_bullet.xml"
+  local plain = device_peaks(60, function() shot(743) end)
+  check(plain[4][0] == 0 and plain[4][1] < 0.6, "an ordinary weak shot still only ticks (" .. plain[4][1] .. ")")
+  frame(30)
+end
+
 -- 55. Levels that used to be in Mod Settings move into the known toys, once
 do
   local P = profiles.new()
