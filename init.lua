@@ -432,8 +432,11 @@ local function read_game_events(t)
     S.last_liquid_desc = desc
   end
   local own_count, own_power = 0, 0
+  S.watch.report_files = S.debug
   for _, ev in ipairs(S.watch:update(t, player)) do
-    if ev.type == "explosion" then
+    if ev.type == "new_file" then
+      debug_log("first seen: %s%s", ev.file, ev.black_hole and " (black hole)" or "")
+    elseif ev.type == "explosion" then
       S.engine:explosion(t, ev.shake, ev.radius, ev.distance)
       debug_log("explosion shake %.1f radius %d at %d px", ev.shake, ev.radius or 0, ev.distance)
     elseif ev.type == "quake" then

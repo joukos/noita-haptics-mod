@@ -31,6 +31,8 @@ function M.new()
   return setmetatable({
     known = {},        -- entity id -> info table, or false if not interesting
     holes = {},        -- entity id -> info for black holes
+    report_files = false, -- report each new projectile file once (for the log)
+    seen_files = {},
     black_hole = 0,    -- strongest black hole on screen, 0..1
     tracked = {},      -- entity id -> info for explosives being watched
     next_prop_scan = 0,
@@ -48,14 +50,43 @@ local function get_obj2(comp, obj, field)
   if ok then return v end
 end
 
+local function filename(id)
+  if not EntityGetFilename then return "" end
+  local ok, file = pcall(EntityGetFilename, id)
+  return ok and type(file) == "string" and file or ""
+end
+
+-- Black hole radius, or nil: a BlackHoleComponent on the entity or one of
+-- its children, or else the Black Hole spells' own files (black_hole.xml,
+-- black_hole_big.xml, black_hole_giga.xml; not the death-trigger version,
+-- which only becomes a black hole when it lands).
+local function black_hole_radius(id, file)
+  local function radius_of(e)
+    local c = EntityGetFirstComponentIncludingDisabled(e, "BlackHoleComponent")
+    if c then return tonumber(get2(c, "radius")) or 16 end
+  end
+  local r = radius_of(id)
+  if r then return r end
+  for _, child in ipairs((EntityGetAllChildren and EntityGetAllChildren(id)) or {}) do
+    r = radius_of(child)
+    if r then return r end
+  end
+  local name = file:match("([^/]*)%.xml$") or ""
+  if name:find("black_hole", 1, true) and not name:find("trigger", 1, true) then
+    if name:find("giga", 1, true) then return 96 end
+    if name:find("big", 1, true) then return 48 end
+    return 16
+  end
+end
+
 -- Look at an entity once and remember what it is.
 local function inspect(id, player)
-  local hole = EntityGetFirstComponentIncludingDisabled(id, "BlackHoleComponent")
-  local hole_radius = hole and (tonumber(get2(hole, "radius")) or 16) or nil
+  local file = filename(id)
+  local hole_radius = black_hole_radius(id, file)
   local proj = EntityGetFirstComponentIncludingDisabled(id, "ProjectileComponent")
-  if not proj and hole_radius then return { kind = "black_hole", black_hole = hole_radius } end
+  if not proj and hole_radius then return { kind = "black_hole", black_hole = hole_radius, file = file } end
   if proj then
-    local info = { kind = "projectile", black_hole = hole_radius }
+    local info = { kind = "projectile", black_hole = hole_radius, file = file }
     if get2(proj, "on_death_explode") then
       info.shake = tonumber(get_obj2(proj, "config_explosion", "camera_shake")) or 0
       info.radius = tonumber(get_obj2(proj, "config_explosion", "explosion_radius")) or 0
@@ -79,10 +110,7 @@ local function inspect(id, player)
     info.shot_power = math.min(1, power)
     return info
   end
-  if EntityGetFilename then
-    local ok, file = pcall(EntityGetFilename, id)
-    if ok and M.QUAKE_FILES[file] then return { kind = "quake" } end
-  end
+  if M.QUAKE_FILES[file] then return { kind = "quake" } end
   local eod = EntityGetFirstComponentIncludingDisabled(id, "ExplodeOnDamageComponent")
   if eod then
     return {
@@ -104,6 +132,8 @@ end
 --   { type = "shot_shake", shake = n, distance = px }
 --   { type = "own_shot", power = 0..1 }   a new projectile fired by Minä
 --   { type = "quake", distance = px }      the Earthquake spell took effect
+--   { type = "new_file", file = path }     with report_files on: a kind of
+--                                          projectile not seen before
 -- and keeps self.black_hole (0..1) up to date.
 function Watch:update(now, player)
   local events = {}
@@ -118,6 +148,11 @@ function Watch:update(now, player)
     if info == nil then
       info = inspect(id, player)
       self.known[id] = info
+      if self.report_files and info and info.file and info.file ~= ""
+         and info.kind ~= "prop" and not self.seen_files[info.file] then
+        self.seen_files[info.file] = true
+        events[#events + 1] = { type = "new_file", file = info.file, black_hole = info.black_hole }
+      end
       -- A brand-new projectile that shakes the screen when fired (not the
       -- player's own: those come through the shot hook).
       if info and info.kind == "quake" and not self.first_scan then

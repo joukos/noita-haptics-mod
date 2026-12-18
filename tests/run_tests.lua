@@ -1554,6 +1554,20 @@ local big_a = hole_levels(40, 64)
 check(big_a > near_a, "a bigger black hole grinds harder (" .. big_a .. " vs " .. near_a .. ")")
 local after = device_peaks(30)
 check(after[4][0] == 0 and after[4][1] == 0, "quiet once it's gone")
+-- found by the spell's file name alone (no BlackHoleComponent seen)
+hole_id = hole_id + 1
+world.holes = {}
+world.filenames[hole_id] = "data/entities/projectiles/deck/black_hole_big.xml"
+local by_name = device_peaks(90, function() place(hole_id, 40, 0, { projectile_player = true }) end)
+world.entities[hole_id].alive = false
+frame(60)
+check(by_name[4][0] > near_a, "recognised by the spell's file name too, big one harder (" .. by_name[4][0] .. ")")
+hole_id = hole_id + 1
+world.filenames[hole_id] = "data/entities/projectiles/deck/black_hole_death_trigger.xml"
+local trig = device_peaks(60, function() place(hole_id, 40, 0, { projectile_player = true }) end)
+world.entities[hole_id].alive = false
+frame(30)
+check(trig[4][0] == 0, "not the death-trigger version while it flies")
 settings["noita_haptics.gain_quakes"] = 0
 clock = clock + 1.1
 frame(2)
