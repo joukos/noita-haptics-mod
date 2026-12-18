@@ -23,6 +23,9 @@ local function init()
     void * __stdcall GlobalLock(void *mem);
     int __stdcall GlobalUnlock(void *mem);
     void * __stdcall GlobalFree(void *mem);
+    void * __stdcall GetActiveWindow(void);
+    void * __stdcall GetForegroundWindow(void);
+    void __stdcall Sleep(unsigned int ms);
   ]])
   local ok, err = pcall(function()
     user32 = ffi.load("user32")
@@ -34,12 +37,25 @@ end
 
 local function null(p) return p == nil or p == ffi.cast("void *", 0) end
 
+-- The clipboard needs an owner window: opened with no window, Windows
+-- empties it to "no owner" and then refuses SetClipboardData. Use the game's
+-- window, and try a few times in case another program has it open.
+local function open_clipboard()
+  local owner = user32.GetActiveWindow()
+  if null(owner) then owner = user32.GetForegroundWindow() end
+  for _ = 1, 5 do
+    if user32.OpenClipboard(owner) ~= 0 then return true end
+    kernel32.Sleep(10)
+  end
+  return false
+end
+
 -- Put text on the clipboard. true, or nil and a reason.
 function M.set(text)
   local ok, err = init()
   if not ok then return nil, err end
   local done, why = pcall(function()
-    if user32.OpenClipboard(nil) == 0 then error("clipboard is busy") end
+    if not open_clipboard() then error("clipboard is busy") end
     local stored = false
     local mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, #text + 1)
     if not null(mem) then
@@ -66,7 +82,7 @@ function M.get()
   if not ok then return nil, err end
   local text
   local done, why = pcall(function()
-    if user32.OpenClipboard(nil) == 0 then error("clipboard is busy") end
+    if not open_clipboard() then error("clipboard is busy") end
     local mem = user32.GetClipboardData(CF_TEXT)
     if not null(mem) then
       local p = kernel32.GlobalLock(mem)

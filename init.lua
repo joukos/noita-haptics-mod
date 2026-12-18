@@ -147,12 +147,19 @@ end
 local function copy_code(key)
   local code = S.profiles_mod.encode(S.profiles:resolve(key, S.defaults))
   print("Haptics: share code for " .. key .. ": " .. code)
+  -- Also saved to a file next to the mod, in case the clipboard fails.
+  pcall(function()
+    local f = io.open(MOD_PATH .. "share_code.txt", "w")
+    if f then f:write(key, ": ", code, "\n") f:close() end
+  end)
   local ok, err = S.clipboard.set(code)
   if ok then
     panel_message("Copied " .. code)
   else
-    panel_message(code .. " (copy failed: " .. tostring(err) .. ")")
+    print("Haptics: copy to clipboard failed: " .. tostring(err))
+    panel_message(code .. " (clipboard failed, also in share_code.txt)")
   end
+  S.panel_msg_until = now() + 15
   GamePrint("Haptics: " .. key .. " settings: " .. code)
 end
 
