@@ -9,6 +9,29 @@
 local MOD_ID = "noita_haptics"
 local MOD_PATH = "mods/" .. MOD_ID .. "/"
 
+-- Noita doesn't always pass mod output on to logger.txt, so every Haptics
+-- message is also written to haptics_log.txt in the mod's folder. The file
+-- starts over once it passes about 1 MB.
+local LOG_FILE = MOD_PATH .. "haptics_log.txt"
+local log_handle, log_failed
+local function print(msg)
+  msg = tostring(msg)
+  _G.print(msg)
+  pcall(function()
+    if not log_handle then
+      if log_failed or not io then return end
+      local f = io.open(LOG_FILE, "rb")
+      local size = f and f:seek("end") or 0
+      if f then f:close() end
+      log_handle = io.open(LOG_FILE, size > 1000000 and "w" or "a")
+      if not log_handle then log_failed = true return end
+      log_handle:write(os.date("\n--- %Y-%m-%d %H:%M:%S ---\n"))
+    end
+    log_handle:write(msg, "\n")
+    log_handle:flush()
+  end)
+end
+
 local function setting(name, default)
   local v = ModSettingGet(MOD_ID .. "." .. name)
   if v == nil then return default end
@@ -158,7 +181,7 @@ local function copy_code(key)
     panel_message("Copied " .. code)
   else
     print("Haptics: copy to clipboard failed: " .. tostring(err))
-    panel_message(code .. " (clipboard failed, see logger.txt)")
+    panel_message(code .. " (clipboard failed, see haptics_log.txt)")
     GamePrint("Haptics: clipboard failed: " .. tostring(err))
   end
   S.panel_msg_until = now() + 15
@@ -272,7 +295,7 @@ end
 
 -- Game events -----------------------------------------------------------
 
--- With "Log events" on, every event goes to logger.txt for troubleshooting.
+-- With "Log events" on, every event goes to haptics_log.txt for troubleshooting.
 local function debug_log(fmt, ...)
   if S.debug then print("Haptics event: " .. string.format(fmt, ...)) end
 end
@@ -389,6 +412,8 @@ local function read_game_events(t)
     if ev.type == "land" then
       S.engine:land(t, ev.fall, ev.speed, ev.in_liquid)
       debug_log("landed after %d px at %d px/s%s", ev.fall, ev.speed, ev.in_liquid and " (in liquid)" or "")
+    elseif ev.type == "telekinesis" and ev.action == "found" then
+      print("Haptics: Telekinetic Kick perk found")
     elseif ev.type == "telekinesis" then
       S.engine:telekinesis(t, ev.action, ev.size)
       debug_log("telekinesis %s (size %.2f)", ev.action, ev.size)

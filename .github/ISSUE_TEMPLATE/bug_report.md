@@ -15,8 +15,8 @@ labels: bug
 
 **Log**
 Turn on **Log events** in Mods > Mod settings > Noita Haptics, make it
-happen again, then paste the lines starting with `Haptics` from
-`logger.txt` in the Noita folder:
+happen again, then paste the end of `haptics_log.txt` from the mod's
+folder (`Noita/mods/noita_haptics/`):
 
 ```
 paste here

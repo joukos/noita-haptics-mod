@@ -124,7 +124,7 @@ follows them unless you change a value for it in the [Toys] panel.
 - **Idle level** (0 to 30%): a gentle constant buzz while playing.
 - **Same on both motors**: drive both motors with everything.
 - **Stop when paused**, **Status line outside the inventory**.
-- **Log events**: writes every event to `logger.txt`, for troubleshooting.
+- **Log events**: writes every event to `haptics_log.txt`, for troubleshooting.
 
 ## Intiface on your phone
 
@@ -151,12 +151,13 @@ noticeable extra lag.
 - **The toy keeps disconnecting**: move the Bluetooth adapter or phone closer,
   or lower **Updates per second**. When a toy drops, the mod asks Intiface to
   look for it again, so it comes back without restarting anything.
-- Every Haptics message also goes to `logger.txt` in the Noita folder.
+- Every Haptics message also goes to `haptics_log.txt` in the mod's folder
+  (`Noita/mods/noita_haptics/`).
 
 ## Reporting problems
 
 Open an issue with what happened, your setup (Windows or Linux, toy, where
-Intiface runs) and the `Haptics` lines from `logger.txt`, written with
+Intiface runs) and `mods/noita_haptics/haptics_log.txt`, written with
 **Log events** turned on. The issue form asks for all of it.
 
 Note: the mod can't go on the Steam Workshop. It needs unsafe mods to talk to

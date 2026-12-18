@@ -48,7 +48,7 @@ end
 
 function Watch:reset()
   self.on_ground, self.top_y, self.vy, self.liquid_count, self.liquid = nil, nil, 0, 0, nil
-  self.tk_body, self.tk_size = nil, nil
+  self.tk_body, self.tk_size, self.tk_comp, self.tk_wait = nil, nil, nil, nil
 end
 
 -- Object size for the telekinesis effects, 0..1 (about 40 px across = 1).
@@ -58,8 +58,37 @@ local function tk_size(tk)
   return math.max(0, math.min(1, extent / 40))
 end
 
+-- The perk may put its TelekinesisComponent on Minä or on a child entity
+-- (the component reads kick input from its root entity), so look in both.
+-- The search runs about once a second until found; then the found
+-- component is reused while it still answers.
+local function find_telekinesis(player)
+  local function on(e)
+    if EntityGetFirstComponentIncludingDisabled then
+      return EntityGetFirstComponentIncludingDisabled(e, "TelekinesisComponent")
+    end
+    return EntityGetFirstComponent(e, "TelekinesisComponent")
+  end
+  local tk = on(player)
+  if tk then return tk end
+  for _, child in ipairs((EntityGetAllChildren and EntityGetAllChildren(player)) or {}) do
+    tk = on(child)
+    if tk then return tk end
+  end
+end
+
 function Watch:telekinesis(player, events)
-  local tk = EntityGetFirstComponent(player, "TelekinesisComponent")
+  if self.tk_comp and (self.tk_player ~= player or get2(self.tk_comp, "mBodyID") == nil) then
+    self.tk_comp = nil
+  end
+  if not self.tk_comp then
+    self.tk_wait = (self.tk_wait or 0) - 1
+    if self.tk_wait > 0 then self.tk_body = nil return end
+    self.tk_wait = 60
+    self.tk_comp, self.tk_player = find_telekinesis(player), player
+    if self.tk_comp then events[#events + 1] = { type = "telekinesis", action = "found" } end
+  end
+  local tk = self.tk_comp
   if not tk then self.tk_body = nil return end
   local body = tonumber(get2(tk, "mBodyID")) or 0
   local held = body ~= 0

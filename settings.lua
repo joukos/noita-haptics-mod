@@ -225,7 +225,7 @@ mod_settings = {
   {
     id = "debug_log",
     ui_name = "Log events",
-    ui_description = "Write every event (shots, hits, kicks, explosions) and where it came from to logger.txt in the Noita folder. For troubleshooting.",
+    ui_description = "Write every event (shots, hits, kicks, explosions) and where it came from to haptics_log.txt in the mod's folder (Noita/mods/noita_haptics). For troubleshooting.",
     value_default = false,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },

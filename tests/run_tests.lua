@@ -1445,10 +1445,12 @@ local tk_frame = 1000
 GameGetFrameNum = function() return tk_frame end
 local base_first3 = EntityGetFirstComponent
 EntityGetFirstComponent = function(e, t)
-  if e == 1 and t == "TelekinesisComponent" then return 14 end
+  if e == 99 and t == "TelekinesisComponent" then return 14 end  -- on the perk's child entity
   if e == 1 and t == "ControlsComponent" then return 15 end
   return base_first3(e, t)
 end
+local base_children = world.children[1]
+world.children[1] = { 98, 99 }
 local base_get3 = ComponentGetValue2
 ComponentGetValue2 = function(c, field)
   if c == 14 and field == "mBodyID" then return world.tk_body end
@@ -1470,6 +1472,13 @@ local function tk_peaks(fn)
   return a, b
 end
 frame(30)
+local tk_logged = {}
+print = function(line) tk_logged[#tk_logged + 1] = tostring(line) end
+for _ = 1, 70 do frame(1) end
+print = function() end
+local found_msgs = 0
+for _, l in ipairs(tk_logged) do if l:find("Telekinetic Kick perk found", 1, true) then found_msgs = found_msgs + 1 end end
+check(found_msgs == 1, "finds the perk's component on a child entity, once (" .. found_msgs .. ")")
 local quiet = tk_peaks(function() end)
 check(quiet == 0, "telekinesis idle is quiet (" .. quiet .. ")")
 local grab_a = tk_peaks(function() world.tk_body = 123456 end)
@@ -1482,6 +1491,7 @@ tk_peaks(function() world.tk_body = 777 end)
 local drop_a, drop_b = tk_peaks(function() world.tk_body = 0 end)
 check(drop_a > 0 and drop_a < throw_a and drop_b == 0, "losing it without a kick is a small fade (" .. drop_a .. ")")
 EntityGetFirstComponent, ComponentGetValue2 = base_first3, base_get3
+world.children[1] = base_children
 GameGetFrameNum = nil
 frame(10)
 
