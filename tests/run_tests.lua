@@ -1366,6 +1366,74 @@ world.held = 0
 GameGetFrameNum = nil
 frame(10)
 
+-- 51. Windows clipboard path, against a fake user32/kernel32
+local function fake_windows(opts)
+  local clipboard, open, owner = {}, false, nil
+  local W = {}
+  local user32 = {
+    GetActiveWindow = function() return opts.no_window and nil or "hwnd" end,
+    GetForegroundWindow = function() return opts.no_window and nil or "fg" end,
+    OpenClipboard = function(o) if opts.busy or open then return 0 end open = true W.opened_with = W.opened_with or o return 1 end,
+    CloseClipboard = function() open = false return 1 end,
+    EmptyClipboard = function() if not open then return 0 end clipboard = {} return 1 end,
+    SetClipboardData = function(f, mem) if opts.set_fails or not open then return nil end clipboard[f] = mem return mem end,
+    GetClipboardData = function(f) if opts.vanish then return nil end return clipboard[f] end,
+    GetClipboardSequenceNumber = function() return 7 end,
+  }
+  local kernel32 = {
+    GlobalAlloc = function() return {} end, GlobalLock = function(m) return m end,
+    GlobalUnlock = function() return 1 end, GlobalFree = function() return 1 end,
+    GetLastError = function() return 5 end, Sleep = function() end,
+  }
+  W.ffi = {
+    os = "Windows", cdef = function() end,
+    load = function(name) return name == "user32" and user32 or kernel32 end,
+    cast = function(_, v) return v end,
+    new = function() return {} end,
+    copy = function(dst, src, n)
+      if type(src) == "string" then dst.text = src:sub(1, n - 1)
+      else local t = {} for i = 0, n / 2 - 2 do t[#t + 1] = string.char(src[i]) end dst.text = table.concat(t) end
+    end,
+    string = function(p) return p.text end,
+  }
+  W.clipboard = function() return clipboard end
+  return W
+end
+local function load_clipboard(W, popen)
+  local real_ffi, real_popen = package.loaded.ffi, io.popen
+  package.loaded.ffi = W.ffi
+  local m = dofile("files/clipboard.lua")
+  package.loaded.ffi = real_ffi
+  return m, function(fn) io.popen = popen; local a, b = fn(); io.popen = real_popen; return a, b end
+end
+local piped
+local function fake_popen(cmd, mode) piped = {cmd = cmd} return {write = function(_, t) piped.text = t end, close = function() end} end
+
+local W = fake_windows({})
+local cb, with = load_clipboard(W, fake_popen)
+local ok = with(function() return cb.set("NH1-ABC") end)
+check(ok and W.clipboard()[1].text == "NH1-ABC" and W.clipboard()[13].text == "NH1-ABC", "copy stores CF_TEXT and CF_UNICODETEXT")
+check(W.opened_with == "hwnd" and cb.last_report:find("read back ok"), "copy opens with the game window and reads back (" .. cb.last_report .. ")")
+check(cb.get() == "NH1-ABC", "paste reads it")
+check(piped == nil, "clip.exe not used when the API works")
+
+W = fake_windows({set_fails = true}); piped = nil
+cb, with = load_clipboard(W, fake_popen)
+ok = with(function() return cb.set("NH1-XYZ") end)
+check(ok and piped and piped.cmd == "clip" and piped.text == "NH1-XYZ", "falls back to clip.exe (" .. cb.last_report .. ")")
+check(cb.last_report:find("error 5"), "report names the Windows error code")
+
+W = fake_windows({set_fails = true}); piped = nil
+cb, with = load_clipboard(W, nil)
+local err
+ok, err = with(function() return cb.set("NH1-XYZ") end)
+check(not ok and err, "fails cleanly with no fallback (" .. tostring(err) .. ")")
+
+W = fake_windows({busy = true})
+cb, with = load_clipboard(W, nil)
+ok, err = with(function() return cb.set("NH1-XYZ") end)
+check(not ok and cb.last_report:find("open failed"), "busy clipboard is reported")
+
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)

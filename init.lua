@@ -153,11 +153,13 @@ local function copy_code(key)
     if f then f:write(key, ": ", code, "\n") f:close() end
   end)
   local ok, err = S.clipboard.set(code)
+  print("Haptics: clipboard: " .. tostring(S.clipboard.last_report))
   if ok then
     panel_message("Copied " .. code)
   else
     print("Haptics: copy to clipboard failed: " .. tostring(err))
-    panel_message(code .. " (clipboard failed, also in share_code.txt)")
+    panel_message(code .. " (clipboard failed, see logger.txt)")
+    GamePrint("Haptics: clipboard failed: " .. tostring(err))
   end
   S.panel_msg_until = now() + 15
   GamePrint("Haptics: " .. key .. " settings: " .. code)
