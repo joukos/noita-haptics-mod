@@ -1326,6 +1326,46 @@ check(out_hi == 0, "stops when out of the liquid (" .. out_hi .. ")")
 world.on_ground = true
 frame(30)
 
+-- 50. Perk projectiles (Levitation Trail) are not wand shots
+local frame_no = 0
+GameGetFrameNum = function() return frame_no end
+world.cast_frame = -100
+local base_first2 = EntityGetFirstComponentIncludingDisabled
+EntityGetFirstComponentIncludingDisabled = function(e, t)
+  if e == 720 and t == "AbilityComponent" then return 720720 end
+  return base_first2(e, t)
+end
+local base_get2 = ComponentGetValue2
+ComponentGetValue2 = function(c, field)
+  if c == 720720 and field == "mCastDelayStartFrame" then return world.cast_frame end
+  return base_get2(c, field)
+end
+world.entities[720] = { x = 0, y = 0, alive = true, tags = {} }
+world.held = 720
+frame(1)
+frame_no = frame_no + 20   -- well after picking up the wand
+frame(30)
+local function trail_peak(fire)
+  local start = #server.sent
+  for i = 1, 60 do
+    frame_no = frame_no + 1
+    if fire then world.cast_frame = frame_no end
+    if i % 3 == 0 then shot(500) end
+    frame(1)
+  end
+  local pkk = 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do if cmd.DeviceIndex == 4 and sc.Index == 1 then pkk = math.max(pkk, sc.Scalar) end end
+  end
+  frame(30)
+  return pkk
+end
+check(trail_peak(false) == 0, "levitation trail projectiles don't vibrate as shots")
+check(trail_peak(true) > 0.3, "real wand casts still do")
+world.held = 0
+GameGetFrameNum = nil
+frame(10)
+
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)

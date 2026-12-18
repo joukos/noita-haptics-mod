@@ -300,6 +300,37 @@ local function take_global(name)
   return v
 end
 
+-- Did the held wand just fire? Its AbilityComponent notes the frame each
+-- cast starts (mCastDelayStartFrame). Perks and other effects also shoot
+-- "player" projectiles (Levitation Trail every few frames while flying); only
+-- shots within a few frames of a real cast count as wand shots.
+-- Returns true/false, or nil when it can't tell (no wand info: don't filter).
+local CAST_WINDOW_FRAMES = 6
+local function wand_just_fired(player)
+  if not (player and GameGetFrameNum) then return nil end
+  local inv = EntityGetFirstComponentIncludingDisabled(player, "Inventory2Component")
+  if not inv then return nil end
+  local ok, item = pcall(ComponentGetValue2, inv, "mActiveItem")
+  if not ok or not item or item == 0 then return nil end
+  local ab = EntityGetFirstComponentIncludingDisabled(item, "AbilityComponent")
+  if not ab then return nil end
+  local function field(name)
+    local ok2, v = pcall(ComponentGetValue2, ab, name)
+    return ok2 and tonumber(v) or nil
+  end
+  local cast = field("mCastDelayStartFrame")
+  if not cast then return nil end
+  local now_frame = GameGetFrameNum()
+  -- Belt and braces: the wand's next usable frames also move when it fires.
+  local sig = tostring(item) .. ":" .. tostring(field("mNextFrameUsable")) .. ":" .. tostring(field("mReloadNextFrameUsable"))
+  if sig ~= S.wand_sig then
+    S.wand_sig = sig
+    S.wand_changed_frame = now_frame
+  end
+  return now_frame - cast <= CAST_WINDOW_FRAMES
+      or now_frame - (S.wand_changed_frame or -1000) <= CAST_WINDOW_FRAMES
+end
+
 local function read_game_events(t)
   local shots = take_global("noita_haptics_shot_count")
   local shot_power = take_global("noita_haptics_shot_power")
@@ -309,6 +340,11 @@ local function read_game_events(t)
   local quake = take_global("noita_haptics_quake")
 
   if S.muted then return end
+  local fired = wand_just_fired(player_entity())
+  if shots > 0 and fired == false then
+    debug_log("shot x%d ignored: the wand didn't fire (a perk or effect shot it)", shots)
+    shots = 0
+  end
   if shots > 0 then
     S.engine:shot(t, shot_power, shots)
     S.last_hook_shot = t
@@ -382,6 +418,7 @@ local function read_game_events(t)
   end
   -- Backup for shots the shot hook did not report (seen as new projectiles
   -- from Minä on screen). Skipped when the hook just reported a shot.
+  if own_count > 0 and fired == false then own_count = 0 end
   if own_count > 0 and t - (S.last_hook_shot or -1) > 0.2 then
     S.engine:shot(t, own_power, own_count)
     debug_log("shot x%d power %.2f (seen on screen, hook was silent)", own_count, own_power)
