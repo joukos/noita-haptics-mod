@@ -36,14 +36,14 @@ mod_settings = {
   {
     id = "swap_motors",
     ui_name = "Swap motors",
-    ui_description = "Swap which motor gets steady effects and which gets short hits. Press Home in game to test.",
+    ui_description = "Swap which motor gets steady effects and which gets short hits. Press Home in game to test. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = false,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },
   {
     id = "gain_shots",
     ui_name = "Wand shots",
-    ui_description = "A short tick on the hits motor for every wand shot, stronger for spells with more damage, explosions or recoil. 0% turns it off.",
+    ui_description = "A short tick on the hits motor for every wand shot, stronger for spells with more damage, explosions or recoil. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -54,7 +54,7 @@ mod_settings = {
   {
     id = "gain_explosions",
     ui_name = "Explosions and screen shake",
-    ui_description = "Explosions on screen, sized by the game's own screen-shake value and distance. Also screen-shaking enemy shots. 0% turns it off.",
+    ui_description = "Explosions on screen, sized by the game's own screen-shake value and distance. Also screen-shaking enemy shots. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -65,7 +65,7 @@ mod_settings = {
   {
     id = "gain_kicks",
     ui_name = "Kicks",
-    ui_description = "A medium punch when Mina's kick connects with a creature, item or prop. 0% turns it off.",
+    ui_description = "A medium punch when Mina's kick connects with a creature, item or prop. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -76,7 +76,7 @@ mod_settings = {
   {
     id = "gain_damage",
     ui_name = "Damage taken",
-    ui_description = "A spike sized by how much health the hit took. Big hits and explosions use both motors. 0% turns it off.",
+    ui_description = "A spike sized by how much health the hit took. Big hits and explosions use both motors. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -87,7 +87,7 @@ mod_settings = {
   {
     id = "gain_heartbeat",
     ui_name = "Low health heartbeat",
-    ui_description = "A heartbeat on the steady motor below 25% health, faster as health drops. 0% turns it off.",
+    ui_description = "A heartbeat on the steady motor below 25% health, faster as health drops. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -98,7 +98,7 @@ mod_settings = {
   {
     id = "gain_electric",
     ui_name = "Electrocution build-up",
-    ui_description = "Holding a wand with Electric Charge in liquid: a buzz that grows and flickers faster as the charge nears the zap. 0% turns it off.",
+    ui_description = "Holding a wand with Electric Charge in liquid: a buzz that grows and flickers faster as the charge nears the zap. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -109,7 +109,7 @@ mod_settings = {
   {
     id = "gain_death",
     ui_name = "Death",
-    ui_description = "A slow, descending wave of echoes over about five seconds when Mina dies. 0% turns it off.",
+    ui_description = "A slow, descending wave of echoes over about five seconds when Mina dies. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -134,7 +134,7 @@ mod_settings = {
   {
     id = "ui_intensity",
     ui_name = "UI click strength",
-    ui_description = "Strength of the UI and inventory clicks. They happen often, so keep it low if they get in the way.",
+    ui_description = "Strength of the UI and inventory clicks. They happen often, so keep it low if they get in the way. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 0.3,
     value_min = 0,
     value_max = 1,
@@ -167,7 +167,7 @@ mod_settings = {
   {
     id = "idle_level",
     ui_name = "Idle level",
-    ui_description = "A gentle constant buzz on the steady motor while playing. Stops when paused. 0 = off.",
+    ui_description = "A gentle constant buzz on the steady motor while playing. Stops when paused. 0 = off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 0,
     value_min = 0,
     value_max = 0.3,
@@ -185,7 +185,7 @@ mod_settings = {
   {
     id = "show_panel",
     ui_name = "Show status panel",
-    ui_description = "Show connection status and Test / Stop buttons in the bottom-right corner.",
+    ui_description = "Show connection status and Test / Stop buttons in the bottom-right corner. With the inventory open the [Toys] button always shows.",
     value_default = true,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },

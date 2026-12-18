@@ -71,6 +71,8 @@ function Client:_add_device(d)
     gap = math.max(self.min_send_interval, (tonumber(d.DeviceMessageTimingGap) or 0) / 1000),
     sent = {},       -- last step sent per vibrator position
     last_send = -1e9,
+    levels = nil,    -- this toy's own wanted levels per slot (nil = use the shared ones)
+    peaks = {},
   }
   self.devices[dev.index] = dev
   if #vibrators > 0 then
@@ -136,22 +138,60 @@ end
 -- Set the wanted level (0..1) of a vibrator slot. Slot 1 is the device's first
 -- vibrator, slot 2 the second. Devices with fewer vibrators take the strongest
 -- of the slots that do not fit; extra vibrators copy slot 1.
-function Client:set_level(slot, level)
+local function hold(levels, peaks, slot, level)
   if level < 0 then level = 0 elseif level > 1 then level = 1 end
-  self.levels[slot] = level
+  levels[slot] = level
   -- Peak hold: a short spike between two sends is still sent, instead of
   -- being missed because the send happened to fall before or after it.
-  if level > (self.peaks[slot] or 0) then self.peaks[slot] = level end
+  if level > (peaks[slot] or 0) then peaks[slot] = level end
+end
+
+function Client:set_level(slot, level)
+  hold(self.levels, self.peaks, slot, level)
+end
+
+-- The same for one toy only (by DeviceIndex). Once a toy has its own levels,
+-- the shared ones no longer apply to it.
+function Client:set_device_level(index, slot, level)
+  local dev = self.devices[index]
+  if not dev then return end
+  if not dev.levels then dev.levels = {} end
+  hold(dev.levels, dev.peaks, slot, level)
+end
+
+-- Connected toys that can vibrate, in DeviceIndex order, each with a `key`
+-- that stays the same between sessions: its name, plus " #2", " #3"... when
+-- several toys have the same name.
+function Client:toys()
+  local list = {}
+  for _, dev in pairs(self.devices) do
+    if #dev.vibrators > 0 then list[#list + 1] = dev end
+  end
+  table.sort(list, function(a, b) return a.index < b.index end)
+  local seen = {}
+  for _, dev in ipairs(list) do
+    seen[dev.name] = (seen[dev.name] or 0) + 1
+    dev.key = seen[dev.name] == 1 and dev.name or (dev.name .. " #" .. seen[dev.name])
+  end
+  return list
+end
+
+-- What a toy's motors were last told, 0..1 per motor.
+function Client:sent_levels(dev)
+  local out = {}
+  for pos, vib in ipairs(dev.vibrators) do out[pos] = (dev.sent[pos] or 0) / vib.steps end
+  return out
 end
 
 function Client:_device_targets(dev)
   local n = #dev.vibrators
   local targets = {}
+  local peaks = dev.levels and dev.peaks or self.peaks
   local nslots = 0
-  for slot in pairs(self.peaks) do nslots = math.max(nslots, slot) end
+  for slot in pairs(peaks) do nslots = math.max(nslots, slot) end
   for pos = 1, n do targets[pos] = 0 end
   for slot = 1, nslots do
-    local level = self.peaks[slot] or 0
+    local level = peaks[slot] or 0
     local pos = slot
     if pos > n then pos = n end
     if n > 0 and level > targets[pos] then targets[pos] = level end
@@ -181,6 +221,9 @@ function Client:_flush(now)
         self:_send("ScalarCmd", { DeviceIndex = dev.index, Scalars = scalars })
         dev.last_send = now
       end
+      if dev.levels then
+        for slot, level in pairs(dev.levels) do dev.peaks[slot] = level end
+      end
     end
   end
   -- Once a send slot has passed, start collecting peaks afresh.
@@ -193,6 +236,7 @@ end
 function Client:stop_all()
   self.levels = {}
   self.peaks = {}
+  for _, dev in pairs(self.devices) do dev.levels, dev.peaks = nil, {} end
   if self.state == "ready" then
     self:_send("StopAllDevices")
     for _, dev in pairs(self.devices) do

@@ -1,0 +1,278 @@
+-- The toy settings panel, opened from the status line while the inventory is
+-- open. One row per toy, one column per kind of event.
+--
+-- Cells: left click +1 step, right click -1 step, Shift+left click off / back
+-- on, Shift+right click back to the Mod Settings value.
+--
+-- draw(gui, ctx) returns true when the panel should close. ctx:
+--   toys      connected toys: { key=, motors=, live={0..1 per motor} }
+--   profiles  files/profiles.lua object (changed in place)
+--   defaults  values from the Mod Settings
+--   status    connection text for the title row
+--   shift     Shift is held
+--   message   short text for the footer (optional)
+--   on_test(key), on_copy(key), on_paste(key), on_changed()
+
+local MOD_PATH = "mods/noita_haptics/"
+local PX = MOD_PATH .. "files/ui/px.png"
+local CELL = MOD_PATH .. "files/ui/cell.png"
+local ICONS = MOD_PATH .. "files/ui/icons/"
+local SMALL_FONT = "data/fonts/font_small_numbers.xml"
+local ALWAYS_CLICKABLE = 3 -- GUI_OPTION.AlwaysClickable
+
+local M = {}
+
+local fields -- set by M.setup(profiles_module)
+function M.setup(profiles_module)
+  fields = {}
+  for _, f in ipairs(profiles_module.FIELDS) do
+    if f.icon then fields[#fields + 1] = f end
+  end
+  M.FIELD_BY_ID = profiles_module.BY_ID
+end
+
+M.selected = nil
+
+local CELL_W = 18
+local id = 0
+local function nid() id = id + 1 return id end
+
+local function color(gui, r, g, b, a)
+  if GuiColorSetForNextWidget then GuiColorSetForNextWidget(gui, r, g, b, a or 1) end
+end
+local function z(gui, value)
+  if GuiZSetForNextWidget then GuiZSetForNextWidget(gui, value) end
+end
+local function text(gui, x, y, s, r, g, b)
+  if r then color(gui, r, g, b) end
+  z(gui, -110)
+  GuiText(gui, x, y, s)
+end
+local function clickable(gui)
+  if GuiOptionsAddForNextWidget then GuiOptionsAddForNextWidget(gui, ALWAYS_CLICKABLE) end
+end
+local function button(gui, x, y, s, r, g, b)
+  if r then color(gui, r, g, b) end
+  z(gui, -110)
+  clickable(gui)
+  local clicked, right = GuiButton(gui, nid(), x, y, s)
+  return clicked, right
+end
+local function tooltip(gui, title, desc)
+  if GuiTooltip then GuiTooltip(gui, title, desc or "") end
+end
+local function rect(gui, x, y, w, h, r, g, b, a, depth)
+  if w <= 0 or h <= 0 then return end
+  color(gui, r, g, b, a)
+  z(gui, depth or -104)
+  GuiImage(gui, nid(), x, y, PX, 1, w, h)
+end
+
+local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
+
+
+local function describe(f, v, own)
+  local value = (not v or v <= 0) and "off" or (percent(v) .. "%")
+  local from = own and "set for this toy" or "from Mod Settings"
+  local how
+  if f.kind == "gain" then
+    how = "100% = normal strength, 200% = double."
+  else
+    how = "Strength of this effect on its own."
+  end
+  return f.label .. ": " .. value .. " (" .. from .. ")",
+    how .. "\nLeft click: +" .. percent(f.step) .. "%   Right click: -" .. percent(f.step) .. "%"
+    .. "\nShift+left click: off / back on   Shift+right click: use Mod Settings"
+end
+
+-- One value cell. Returns true if the value changed.
+local function cell(gui, ctx, key, f, x, y)
+  local P = ctx.profiles
+  local v, own = P:get(key, f.id, ctx.defaults)
+  v = v or 0
+  z(gui, -102)
+  clickable(gui)
+  local clicked, right = GuiImageButton(gui, nid(), x, y, "", CELL)
+  tooltip(gui, describe(f, v, own))
+  -- bar: fills to the top at the field's maximum; gains mark 100% halfway
+  local h = math.floor(10 * math.min(1, v / f.max) + 0.5)
+  if h > 0 then
+    local strong = f.kind == "gain" and v > 1
+    if strong then rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.86, 0.35, 0.67, 0.9)
+    else rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.59, 0.24, 0.47, 0.9) end
+  end
+  if v <= 0 then
+    text(gui, x + 6, y + 1, "-", 0.45, 0.42, 0.4)
+  else
+    -- small digits, like the spell charge counts on wands
+    local label = percent(v)
+    local tw = #label * 4
+    if GuiGetTextDimensions then tw = GuiGetTextDimensions(gui, label, 1, SMALL_FONT) or tw end
+    if own then color(gui, 1, 1, 1) else color(gui, 0.72, 0.7, 0.66) end
+    z(gui, -110)
+    GuiText(gui, x + math.floor((CELL_W - tw) / 2 + 0.5), y + 4, label, 1, SMALL_FONT)
+  end
+
+  if clicked and ctx.shift then P:toggle_off(key, f.id, ctx.defaults)
+  elseif right and ctx.shift then P:set(key, f.id, nil)
+  elseif clicked then P:adjust(key, f.id, 1, ctx.defaults)
+  elseif right then P:adjust(key, f.id, -1, ctx.defaults)
+  else return false end
+  return true
+end
+
+local COL0, PITCH = 124, 21
+local ROW_H = 22
+M.WIDTH = 440
+
+function M.draw(gui, ctx)
+  if not fields then error("panel.setup was not called") end
+  id = 0
+  if GuiIdPushString then GuiIdPushString(gui, "noita_haptics_panel") end
+  local P = ctx.profiles
+  local sw, sh = GuiGetScreenDimensions(gui)
+
+  local connected = {}
+  for _, toy in ipairs(ctx.toys) do connected[toy.key] = true end
+  local away = {}
+  for _, key in ipairs(P:known()) do
+    if not connected[key] then away[#away + 1] = key end
+  end
+  if M.selected and not connected[M.selected] and not P.toys[M.selected] then M.selected = nil end
+
+  local rows = math.max(1, #ctx.toys) + #away
+  local W = M.WIDTH
+  local H = 36 + rows * ROW_H + 20
+  local x0 = math.max(4, sw - W - 10)
+  local y0 = math.max(4, sh - H - 24)
+
+  if GuiImageNinePiece then
+    z(gui, -100)
+    GuiImageNinePiece(gui, nid(), x0, y0, W, H, 1)
+  else
+    rect(gui, x0, y0, W, H, 0.05, 0.04, 0.06, 0.92, -100)
+  end
+
+  local close = false
+  text(gui, x0 + 4, y0 + 2, "Noita Haptics: toys", 0.94, 0.78, 0.43)
+  text(gui, x0 + W - 150, y0 + 2, ctx.status or "", 0.47, 0.82, 0.47)
+  if button(gui, x0 + W - 14, y0 + 2, "[x]") then close = true end
+  tooltip(gui, "Close", "The panel also closes with the inventory.")
+
+  -- column icons
+  local hy = y0 + 16
+  text(gui, x0 + 4, hy + 1, "Toy", 0.5, 0.48, 0.45)
+  for k, f in ipairs(fields) do
+    z(gui, -110)
+    GuiImage(gui, nid(), x0 + COL0 + (k - 1) * PITCH + 3, hy, ICONS .. f.icon .. ".png", 1, 1, 1)
+    tooltip(gui, f.label)
+  end
+  local xa = x0 + COL0 + #fields * PITCH + 4
+  text(gui, xa + 2, hy + 1, "All", 0.5, 0.48, 0.45)
+  tooltip(gui, "Overall strength", "Scales everything this toy plays,\non top of Max intensity in Mod Settings.")
+  text(gui, xa + 40, hy + 1, "Hits on", 0.5, 0.48, 0.45)
+  tooltip(gui, "Hits on motor", "Which motor plays short hits on a toy with two or more.\nThe other one plays the steady feel.")
+
+  local changed = false
+  local y = hy + 16
+  if #ctx.toys == 0 then
+    text(gui, x0 + 8, y + 2, "No toys connected. Turn the toy on and check Intiface Central.", 0.6, 0.58, 0.55)
+    y = y + ROW_H
+  end
+  for _, toy in ipairs(ctx.toys) do
+    local key = toy.key
+    -- live meter: one bar per motor (up to 3)
+    for m = 1, math.min(3, #toy.live) do
+      local bx = x0 + 4 + (m - 1) * 4
+      rect(gui, bx, y, 3, 12, 0.12, 0.11, 0.13, 1, -103)
+      local lh = math.floor(12 * math.min(1, toy.live[m] or 0) + 0.5)
+      rect(gui, bx, y + 12 - lh, 3, lh, 0.94, 0.55, 0.78, 1)
+    end
+    local sel = (M.selected == key)
+    local label = key
+    if #label > 20 then label = label:sub(1, 19) .. "~" end
+    local picked
+    if sel then picked = button(gui, x0 + 18, y - 1, label, 0.94, 0.78, 0.43)
+    else picked = button(gui, x0 + 18, y - 1, label, 1, 1, 1) end
+    if picked then M.selected = (not sel) and key or nil end
+    tooltip(gui, key, "Click to pick this toy for Copy code / Paste code / Reset.")
+    text(gui, x0 + 18, y + 7, toy.motors .. (toy.motors == 1 and " motor" or " motors"), 0.5, 0.48, 0.45)
+
+    for k, f in ipairs(fields) do
+      if cell(gui, ctx, key, f, x0 + COL0 + (k - 1) * PITCH, y) then changed = true end
+    end
+
+    -- overall strength
+    local all, own_all = P:get(key, "all", ctx.defaults)
+    local fa = M.FIELD_BY_ID.all
+    if button(gui, xa - 4, y + 1, "<", 0.5, 0.48, 0.45) then P:adjust(key, "all", -1, ctx.defaults) changed = true end
+    if own_all then text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.94, 0.78, 0.43)
+    else text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.72, 0.7, 0.66) end
+    if button(gui, xa + 30, y + 1, ">", 0.5, 0.48, 0.45) then P:adjust(key, "all", 1, ctx.defaults) changed = true end
+    tooltip(gui, "Overall strength " .. percent(all or 0) .. "%", "Steps of " .. percent(fa.step) .. "%.")
+
+    -- hits motor
+    if toy.motors >= 2 then
+      local hm = P:get(key, "hits", ctx.defaults)
+      if button(gui, xa + 40, y + 1, "motor " .. tostring(hm), 1, 1, 1) then
+        P:adjust(key, "hits", 1, ctx.defaults)
+        changed = true
+      end
+      tooltip(gui, "Hits on motor " .. tostring(hm), "Click to switch. Use Test to feel which is which:\nthe steady motor buzzes long, the hits motor twice.")
+    else
+      text(gui, xa + 40, y + 1, "-", 0.5, 0.48, 0.45)
+    end
+    if button(gui, x0 + W - 34, y + 1, "[Test]", 1, 1, 1) and ctx.on_test then ctx.on_test(key) end
+    tooltip(gui, "Test this toy only", "One long buzz on the steady motor, then two short on the hits motor.")
+    y = y + ROW_H
+  end
+
+  for _, key in ipairs(away) do
+    local label = key
+    if #label > 20 then label = label:sub(1, 19) .. "~" end
+    local sel = (M.selected == key)
+    local picked
+    if sel then picked = button(gui, x0 + 18, y - 1, label, 0.94, 0.78, 0.43)
+    else picked = button(gui, x0 + 18, y - 1, label, 0.45, 0.42, 0.4) end
+    if picked then M.selected = (not sel) and key or nil end
+    tooltip(gui, key, "Not connected. Its settings are kept for when it comes back.")
+    text(gui, x0 + 18, y + 7, "not connected, settings kept", 0.4, 0.38, 0.36)
+    if button(gui, x0 + W - 40, y + 1, "[Forget]", 0.6, 0.58, 0.55) then
+      P:reset(key)
+      if M.selected == key then M.selected = nil end
+      changed = true
+    end
+    tooltip(gui, "Forget this toy's settings")
+    y = y + ROW_H
+  end
+
+  -- footer
+  local fy = y0 + H - 14
+  rect(gui, x0 + 2, fy - 4, W - 4, 1, 0.24, 0.22, 0.2, 1)
+  if ctx.message then
+    text(gui, x0 + 4, fy, ctx.message, 0.47, 0.82, 0.47)
+  elseif M.selected then
+    text(gui, x0 + 4, fy, "Picked: " .. M.selected, 0.94, 0.78, 0.43)
+  else
+    text(gui, x0 + 4, fy, "Click a toy's name to share or reset its settings.", 0.5, 0.48, 0.45)
+  end
+  local have = M.selected ~= nil
+  local dim = have and 1 or 0.45
+  if button(gui, x0 + W - 180, fy, "[Copy code]", dim, dim, dim) and have and ctx.on_copy then ctx.on_copy(M.selected) end
+  tooltip(gui, "Copy code", "Copies the picked toy's settings as a short code\nyou can paste anywhere to share.")
+  if button(gui, x0 + W - 116, fy, "[Paste code]", dim, dim, dim) and have and ctx.on_paste then
+    if ctx.on_paste(M.selected) then changed = true end
+  end
+  tooltip(gui, "Paste code", "Gives the picked toy the settings from a code\non the clipboard.")
+  if button(gui, x0 + W - 48, fy, "[Reset]", dim, dim, dim) and have then
+    P:reset(M.selected)
+    changed = true
+  end
+  tooltip(gui, "Reset", "The picked toy follows the Mod Settings again.")
+
+  if GuiIdPop then GuiIdPop(gui) end
+  if changed and ctx.on_changed then ctx.on_changed() end
+  return close
+end
+
+return M

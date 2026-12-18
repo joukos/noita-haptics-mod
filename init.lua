@@ -1,6 +1,7 @@
--- Noita Haptics: milestone 1 (connect to Intiface, motor test, panic stop).
+-- Noita Haptics: turns what happens in Noita into vibration through Intiface.
 --
--- Panel: [Test] and [Stop] buttons in the bottom-right corner.
+-- Status line: [Test] and [Stop] buttons in the bottom-right corner. With the
+-- inventory open, [Toys] opens the per-toy settings panel (files/panel.lua).
 -- Keys:  Home = motor test (one long buzz on the "steady" motor, then two short
 --               buzzes on the "hits" motor)
 --        End  = panic: stop everything and mute until Home is pressed again
@@ -37,6 +38,9 @@ local haptics_state = {
   combine = false,
   hp_share = 1,
   hp_checked = -1,
+  defaults = {},       -- per-toy values from the Mod Settings
+  smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
+  panel_open = false,
 }
 local S = haptics_state
 local smoother = nil
@@ -63,7 +67,11 @@ local function setup()
   local buttplug = dofile_once(MOD_PATH .. "files/buttplug.lua")
   local haptics = dofile_once(MOD_PATH .. "files/haptics.lua")
   smoother = dofile_once(MOD_PATH .. "files/smoother.lua")
-  S.smooth_steady, S.smooth_hits = smoother.new(), smoother.new()
+  S.profiles_mod = dofile_once(MOD_PATH .. "files/profiles.lua")
+  S.profiles = S.profiles_mod.new(setting("toys", nil))
+  S.panel = dofile_once(MOD_PATH .. "files/panel.lua")
+  S.panel.setup(S.profiles_mod)
+  S.clipboard = dofile_once(MOD_PATH .. "files/clipboard.lua")
   S.ui_watch = dofile_once(MOD_PATH .. "files/ui_watch.lua").new()
   S.world_watch = dofile_once(MOD_PATH .. "files/world_watch.lua")
   S.watch = S.world_watch.new()
@@ -107,7 +115,49 @@ local function read_settings(t)
   S.after_death = setting("after_death", false) and true or false
   S.debug = setting("debug_log", false) and true or false
   local ui_on = setting("ui_feedback", false) and true or false
-  S.engine:set_gain("ui", ui_on and (tonumber(setting("ui_intensity", 0.3)) or 0.3) or 0)
+  local ui_level = ui_on and (tonumber(setting("ui_intensity", 0.3)) or 0.3) or 0
+  S.engine:set_gain("ui", ui_level)
+  -- What every toy uses unless changed for it in the panel.
+  local d = {}
+  for effect, g in pairs(S.gains) do d[effect] = g end
+  d.ui, d.idle, d.all, d.hits = ui_level, S.idle, 1, S.swap and 1 or 2
+  S.defaults = d
+end
+
+local function save_profiles()
+  if ModSettingSet then ModSettingSet(MOD_ID .. ".toys", S.profiles:serialize()) end
+end
+
+local function panel_message(text)
+  S.panel_msg, S.panel_msg_until = text, now() + 5
+end
+
+local function copy_code(key)
+  local code = S.profiles_mod.encode(S.profiles:resolve(key, S.defaults))
+  print("Haptics: share code for " .. key .. ": " .. code)
+  local ok, err = S.clipboard.set(code)
+  if ok then
+    panel_message("Copied " .. code)
+  else
+    panel_message(code .. " (copy failed: " .. tostring(err) .. ")")
+  end
+  GamePrint("Haptics: " .. key .. " settings: " .. code)
+end
+
+local function paste_code(key)
+  local text, err = S.clipboard.get()
+  if not text then
+    panel_message("Can't read the clipboard: " .. tostring(err))
+    return false
+  end
+  local values, why = S.profiles_mod.decode(text)
+  if not values then
+    panel_message("Not pasted: " .. why)
+    return false
+  end
+  S.profiles:apply(key, values)
+  panel_message("Pasted settings into " .. key)
+  return true
 end
 
 local function panic()
@@ -130,12 +180,24 @@ local function key_pressed(code)
   return just or edge
 end
 
+local function shift_down()
+  if not InputIsKeyDown then return false end
+  return (InputIsKeyDown(225) or InputIsKeyDown(229)) and true or false
+end
+
 -- Small on-screen panel with Test and Stop buttons and a status line.
--- Only drawn while the world updates (not in menus).
+-- Drawn while the world updates and while the inventory is open (not in the
+-- pause menu). With the inventory open it also offers [Toys].
 local gui = nil
 local in_world_update = false
-local function draw_panel()
-  if not in_world_update or not S.show_panel or not GuiCreate then return false, false end
+local function draw_panel(t)
+  local in_inventory = S.paused and S.inventory_pause
+  if not (in_world_update or in_inventory) or not GuiCreate then
+    S.panel_open = false
+    return false, false
+  end
+  if not in_inventory then S.panel_open = false end
+  if not S.show_panel and not in_inventory then return false, false end
   if not gui then gui = GuiCreate() end
   GuiStartFrame(gui)
   local w, h = GuiGetScreenDimensions(gui)
@@ -152,6 +214,34 @@ local function draw_panel()
   GuiText(gui, x, y, "Haptics: " .. status)
   local test = GuiButton(gui, 7301, x + 125, y, "[Test]")
   local stop = GuiButton(gui, 7302, x + 158, y, "[Stop]")
+  if in_inventory then
+    if GuiButton(gui, 7303, x + 88, y, S.panel_open and "[Hide]" or "[Toys]") then
+      S.panel_open = not S.panel_open
+    end
+  end
+  if S.panel_open then
+    local toys = {}
+    for _, dev in ipairs(S.client:toys()) do
+      toys[#toys + 1] = { key = dev.key, motors = #dev.vibrators, live = S.client:sent_levels(dev) }
+    end
+    if S.panel_msg and t > (S.panel_msg_until or 0) then S.panel_msg = nil end
+    local close = S.panel.draw(gui, {
+      toys = toys,
+      profiles = S.profiles,
+      defaults = S.defaults,
+      status = S.client:is_ready() and ("Intiface: " .. #toys .. " toy" .. (#toys == 1 and "" or "s")) or "Intiface: not connected",
+      shift = shift_down(),
+      message = S.panel_msg,
+      on_test = function(key)
+        S.muted = false
+        S.engine:motor_test(t, key)
+      end,
+      on_copy = copy_code,
+      on_paste = paste_code,
+      on_changed = save_profiles,
+    })
+    if close then S.panel_open = false end
+  end
   return test and true or false, stop and true or false
 end
 
@@ -246,7 +336,7 @@ local function read_game_events(t)
     S.engine:shot(t, own_power, own_count)
     debug_log("shot x%d power %.2f (seen on screen, hook was silent)", own_count, own_power)
   end
-  S.zap = ((S.gains.electric or 1) > 0) and S.world_watch.electric_charge(player) or nil
+  S.zap = S.world_watch.electric_charge(player)
   S.engine:set_electric_charge(S.zap)
 end
 
@@ -257,7 +347,7 @@ local function tick()
   local t = now()
   read_settings(t)
 
-  local want_test, want_panic = draw_panel()
+  local want_test, want_panic = draw_panel(t)
   if key_pressed(KEY_PANIC) then want_panic = true end
   if key_pressed(KEY_TEST) then want_test = true end
 
@@ -290,29 +380,40 @@ local function tick()
     silent = false
     paused_filter = { death = true }
   end
-  local levels = S.engine:levels(t, paused_filter)
-  local steady, hits = levels.ambient, levels.impulse
-  if in_world_update and not S.paused and S.idle > steady then steady = S.idle end
-  if S.combine then
-    local both = math.max(steady, hits)
-    steady, hits = both, both
-  end
-
-  -- Smoothing: glide up over `rise` seconds, fade down over `fall` seconds.
   local dt = t - (S.last_tick or t)
   S.last_tick = t
-  if silent then
-    -- muting and pausing are immediate, never smoothed
-    S.smooth_steady.value, S.smooth_hits.value = 0, 0
-  end
-  steady = smoother.step(S.smooth_steady, silent and 0 or steady, dt, S.rise, S.fall)
-  hits = smoother.step(S.smooth_hits, silent and 0 or hits, dt, S.rise, S.fall)
+  S.engine:prune(t)
+  local idle_allowed = in_world_update and not S.paused
+  -- Every toy mixes the same events with its own settings.
+  for _, dev in ipairs(S.client:toys()) do
+    local p = S.profiles:resolve(dev.key, S.defaults)
+    local levels = S.engine:mix(t, p, paused_filter, dev.key)
+    local steady, hits = levels.ambient, levels.impulse
+    if idle_allowed and (p.idle or 0) > steady then steady = p.idle end
+    if S.combine then
+      local both = math.max(steady, hits)
+      steady, hits = both, both
+    end
 
-  local cap = silent and 0 or S.max_intensity
-  steady, hits = steady * cap, hits * cap
-  if S.swap then steady, hits = hits, steady end
-  S.client:set_level(1, steady)
-  S.client:set_level(2, hits)
+    -- Smoothing: glide up over `rise` seconds, fade down over `fall` seconds.
+    local sm = S.smooth[dev.key]
+    if not sm then
+      sm = { steady = smoother.new(), hits = smoother.new() }
+      S.smooth[dev.key] = sm
+    end
+    if silent then
+      -- muting and pausing are immediate, never smoothed
+      sm.steady.value, sm.hits.value = 0, 0
+    end
+    steady = smoother.step(sm.steady, silent and 0 or steady, dt, S.rise, S.fall)
+    hits = smoother.step(sm.hits, silent and 0 or hits, dt, S.rise, S.fall)
+
+    local cap = silent and 0 or S.max_intensity * (p.all or 1)
+    steady, hits = steady * cap, hits * cap
+    if p.hits == 1 then steady, hits = hits, steady end
+    S.client:set_device_level(dev.index, 1, steady)
+    S.client:set_device_level(dev.index, 2, hits)
+  end
 
   S.client:update(t)
 end

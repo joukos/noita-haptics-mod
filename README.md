@@ -1,4 +1,4 @@
-# Noita Haptics (milestone 3, build 9)
+# Noita Haptics (milestone 4: per-toy settings)
 
 Connects Noita to a Buttplug.io device through Intiface Central.
 
@@ -52,7 +52,8 @@ in a later milestone.
 ## Install
 
 1. Copy this `noita_haptics` folder into Noita's `mods` folder, so you have
-   `.../Noita/mods/noita_haptics/mod.xml`.
+   `.../Noita/mods/noita_haptics/mod.xml`. (From a git clone, name the folder
+   `noita_haptics`, for example `git clone <repo url> noita_haptics`.)
    - Steam on Linux: `~/.local/share/Steam/steamapps/common/Noita/mods/`
    - Steam on Windows: `C:\Program Files (x86)\Steam\steamapps\common\Noita\mods\`
 2. Put `pollnet.dll` in `mods/noita_haptics/bin/`.
@@ -77,7 +78,38 @@ Intiface and the toy are connected. You can hide the panel in the settings.
 The toy also stops while the game is paused (setting), when Minä dies, and when
 Noita closes (Intiface stops devices when the client disconnects).
 
+## Several toys and per-toy settings
+
+Every vibrating toy connected in Intiface Central plays along. A toy with one
+motor plays whichever of the steady and hits channels is stronger; a toy with
+three or more motors plays hits on one motor and steady on the rest.
+
+To set each toy separately, open the inventory and click **[Toys]** next to the
+status line in the bottom-right corner. The panel has one row per toy and one
+column per kind of event (hover an icon for its name):
+
+- **Cells**: left click +10%, right click -10%. Shift+left click turns the
+  effect off for that toy (and back on). Shift+right click makes the cell follow
+  the Mod Settings again. White numbers are set for the toy, grey ones come from
+  the Mod Settings, and "-" is off.
+- **All**: the toy's overall strength, on top of Maximum intensity.
+- **Hits on**: which motor plays the short hits, on toys with two motors.
+- **[Test]**: buzzes only that toy, so you can tell the rows apart.
+- The small bars left of each name show what its motors are doing right now.
+- Toys are remembered by the name Intiface shows (rename them in Intiface if you
+  like). Toys that aren't connected stay listed in grey with their settings.
+
+**Sharing:** click a toy's name to pick it, then **[Copy code]** puts its
+settings on the clipboard as a short code like `NH1-AAAAAAA62K2K`. Paste that
+anywhere. To use someone's code, copy it, pick your toy and click
+**[Paste code]**. **[Reset]** makes the picked toy follow the Mod Settings
+again. The code is also written to `logger.txt` and shown in the game's message
+log when copied.
+
 ## Settings (Mods > Mod settings)
+
+These are the defaults for every toy. A toy follows them unless you change a
+value for it in the [Toys] panel.
 
 - **Intiface address**: change only if you moved Intiface's port.
 - **Maximum intensity**: hard cap on everything the mod sends. Default 60%.
@@ -124,6 +156,9 @@ Files:
 
 - `init.lua`: Noita callbacks, keys, settings, pause and death handling
 - `files/buttplug.lua`: Buttplug client (spec v3: handshake, device list, ScalarCmd, ping, reconnect)
+- `files/profiles.lua`: per-toy settings, their storage and share codes
+- `files/panel.lua`, `files/ui/`: the [Toys] panel and its icons
+- `files/clipboard.lua`: Windows clipboard through FFI, for share codes
 - `files/haptics.lua`: engine with an "ambient" and an "impulse" channel, attack/hold/decay envelopes, and the shot, hit and heartbeat patterns
 - `files/world_watch.lua`: watches on-screen explosives and screen-shaking shots, and reads the held wand's electric charge
 - `files/kick_marker.xml`, `files/kick_marker.lua`: added to the player's kick list; the game spawns it at the kick point and it checks what the kick hit

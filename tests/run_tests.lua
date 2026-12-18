@@ -171,7 +171,37 @@ GuiCreate = function() return {} end
 GuiStartFrame = function() gui_texts = {} end
 GuiGetScreenDimensions = function() return 640, 360 end
 GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text end
-GuiButton = function(_, id) local c = gui_clicks[id]; gui_clicks[id] = nil; return c == true, false end
+-- Widgets of the last frame, in draw order, for the panel tests. A widget in
+-- a pushed id scope is clicked through scoped_clicks[id] = "left"/"right".
+local gui_scope, widgets, last_widget = nil, {}, nil
+local scoped_clicks = {}
+local held = {}
+local function widget(kind, id, label)
+  last_widget = { kind = kind, id = id, scope = gui_scope, label = label }
+  widgets[#widgets + 1] = last_widget
+  if gui_scope then
+    local c = scoped_clicks[id]
+    scoped_clicks[id] = nil
+    return c == "left", c == "right"
+  end
+  local c = gui_clicks[id]; gui_clicks[id] = nil
+  return c == true, false
+end
+GuiStartFrame = function() gui_texts = {}; widgets = {} end
+GuiButton = function(_, id, _, _, text) return widget("button", id, text) end
+GuiImageButton = function(_, id) return widget("imgbtn", id) end
+GuiImage = function(_, id, _, _, sprite) widget("image", id, sprite) end
+GuiTooltip = function(_, title) if last_widget then last_widget.tip = title end end
+GuiIdPushString = function(_, s) gui_scope = s end
+GuiIdPop = function() gui_scope = nil end
+GuiColorSetForNextWidget = function() end
+GuiZSetForNextWidget = function() end
+GuiOptionsAddForNextWidget = function() end
+GuiImageNinePiece = function() end
+GuiGetTextDimensions = function(_, t) return #t * 4, 6 end
+GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text; last_widget = nil end
+InputIsKeyDown = function(k) return held[k] == true end
+ModSettingSet = function(k, v) settings[k] = v end
 print = function() end
 
 dofile("init.lua")
@@ -950,6 +980,172 @@ check(hits_felt == 20, "every spark bolt reaches the toy at full strength even a
 settings["noita_haptics.update_rate"] = 10
 clock = clock + 1.1
 frame(30)
+
+-- 35. A second toy (one motor) gets the same events
+settings["noita_haptics.max_intensity"] = 1.0
+settings["noita_haptics.update_rate"] = 10
+settings["noita_haptics.smooth_rise"] = 0
+settings["noita_haptics.smooth_fall"] = 0
+clock = clock + 1.1
+server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Partner Toy", DeviceIndex = 5,
+  DeviceMessages = { ScalarCmd = { { StepCount = 20, ActuatorType = "Vibrate" } } } } } })
+keys_down[74] = true   -- unmute
+frame(200)
+local function device_peaks(frames, action)
+  local start = #server.sent
+  if action then action() end
+  frame(frames)
+  local pk = { [4] = { [0] = 0, [1] = 0 }, [5] = { [0] = 0 } }
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      local d = pk[cmd.DeviceIndex]
+      if d then d[sc.Index] = math.max(d[sc.Index] or 0, sc.Scalar) end
+    end
+  end
+  return pk
+end
+local pk = device_peaks(30, function() shot(500) end)
+check(pk[4][1] >= 0.4, "first toy feels the shot (" .. pk[4][1] .. ")")
+check(pk[5][0] >= 0.4, "one-motor toy feels the shot too (" .. pk[5][0] .. ")")
+frame(60)
+
+-- 36. The panel opens from [Toys] with the inventory open
+OnPausedChanged(true, true)
+local function pause_frame(n)
+  for _ = 1, (n or 1) do clock = clock + 1 / 60; OnPausePreUpdate() end
+end
+pause_frame(2)
+local toys_button = false
+for _, w in ipairs(widgets) do if w.label == "[Toys]" then toys_button = true end end
+check(toys_button, "[Toys] is offered while the inventory is open")
+gui_clicks[7303] = true
+pause_frame(2)
+local function has_text(pat)
+  for _, t in ipairs(gui_texts) do if t:find(pat) then return true end end
+  return false
+end
+check(has_text("Noita Haptics: toys"), "panel opens")
+local function find_widget(tip_prefix, nth, kind)
+  local n = 0
+  for _, w in ipairs(widgets) do
+    if (not kind or w.kind == kind) and ((w.tip and w.tip:sub(1, #tip_prefix) == tip_prefix) or w.label == tip_prefix) then
+      n = n + 1
+      if n == (nth or 1) then return w end
+    end
+  end
+end
+check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
+local cells = 0
+for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
+check(cells == 18, "nine event cells per toy (" .. cells .. ")")
+
+-- 37. Shift+click turns the partner's explosions off, and that sticks
+local function click(tip, nth, how, kind)
+  local w = find_widget(tip, nth, kind)
+  check(w ~= nil, "finds widget " .. tip)
+  if w then scoped_clicks[w.id] = how or "left" end
+  pause_frame(1)
+end
+held[225] = true
+click("Explosions:", 2, "left", "imgbtn")
+held[225] = nil
+pause_frame(1)
+check(find_widget("Explosions: off (set for this toy)", 1, "imgbtn"), "partner explosions show off")
+check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "own explosions still follow Mod Settings")
+check(type(settings["noita_haptics.toys"]) == "string" and settings["noita_haptics.toys"]:find("Partner Toy="), "change is saved")
+-- right click lowers the first toy's shots by 10%
+click("Wand shots:", 1, "right", "imgbtn")
+pause_frame(1)
+check(find_widget("Wand shots: 90% (set for this toy)", 1, "imgbtn"), "right click lowers by 10%")
+-- shift + right click goes back to Mod Settings
+held[225] = true
+click("Wand shots:", 1, "right", "imgbtn")
+held[225] = nil
+pause_frame(1)
+check(find_widget("Wand shots: 100% (from Mod Settings)", 1, "imgbtn"), "shift+right click returns to Mod Settings")
+OnPausedChanged(false, false)
+frame(60)
+pk = device_peaks(0, function() explode(703, 30, 0, 20, 30, true) end)
+check(pk[4][1] >= 0.5, "first toy feels the explosion (" .. pk[4][1] .. ")")
+check(pk[5][0] == 0, "partner's toy with explosions off stays still (" .. pk[5][0] .. ")")
+frame(60)
+pk = device_peaks(30, function() shot(500) end)
+check(pk[5][0] >= 0.4, "partner still feels shots")
+frame(60)
+
+-- 38. Settings survive a restart (stored string round trip)
+local profiles = dofile("files/profiles.lua")
+local P1 = profiles.new()
+local defaults = { shots = 1, explosions = 1, kicks = 1, damage = 1, heartbeat = 1, electric = 1, death = 1, ui = 0, idle = 0, all = 1, hits = 2 }
+P1:set("Odd|name=x%", "explosions", 1.4)
+P1:set("Odd|name=x%", "idle", 0.06)
+P1:set("Other", "hits", 1)
+local P2 = profiles.new(P1:serialize())
+check(P2:get("Odd|name=x%", "explosions", defaults) == 1.4, "gain survives round trip")
+check(math.abs(P2:get("Odd|name=x%", "idle", defaults) - 0.06) < 1e-9, "idle survives round trip")
+check(P2:get("Other", "hits", defaults) == 1, "hits motor survives round trip")
+local v, own = P2:get("Other", "shots", defaults)
+check(v == 1 and not own, "untouched values follow defaults")
+check(#P2:known() == 2, "both toys remembered")
+
+-- 39. Share codes
+local vals = P2:resolve("Odd|name=x%", defaults)
+local code = profiles.encode(vals)
+check(code:match("^NH1%-[0-9A-Z]+$") and #code == 4 + #profiles.FIELDS + 1, "code looks like NH1-... (" .. code .. ")")
+local back = profiles.decode("  " .. code:lower() .. "\n")
+check(back and back.explosions == 1.4 and math.abs(back.idle - 0.06) < 1e-9, "code decodes, any case and spacing")
+local typo = code:sub(1, 6) .. (code:sub(7, 7) == "A" and "B" or "A") .. code:sub(8)
+check(profiles.decode(typo) == nil, "a typo is caught")
+check(profiles.decode("hello") == nil, "random text is rejected")
+
+-- 40. Copy and paste through the panel
+local clip = loaded["mods/noita_haptics/files/clipboard.lua"]
+local clip_text
+clip.set = function(t) clip_text = t return true end
+clip.get = function() return clip_text end
+OnPausedChanged(true, true)
+pause_frame(2)
+if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
+click("Partner Toy", 1, "left", "button")      -- pick the partner's row
+click("[Copy code]", 1, "left", "button")
+check(clip_text and profiles.decode(clip_text) and profiles.decode(clip_text).explosions == 0, "copies the partner's settings (" .. tostring(clip_text) .. ")")
+click("Satisfyer Plug-ilicious 2", 1, "left", "button")
+click("[Paste code]", 1, "left", "button")
+pause_frame(1)
+check(find_widget("Explosions: off (set for this toy)", 1, "imgbtn"), "pasted into the first toy")
+clip_text = "garbage"
+click("[Paste code]", 1, "left", "button")
+pause_frame(1)
+check(has_text("Not pasted"), "bad paste is reported")
+click("[Reset]", 1, "left", "button")
+pause_frame(1)
+check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "reset returns the toy to Mod Settings")
+
+-- 41. Per-toy Test buzzes only that toy
+local start = #server.sent
+click("Test this toy only", 2, "left", "button")
+OnPausedChanged(false, false)
+frame(150)
+local t4, t5 = 0, 0
+for _, cmd in ipairs(scalar_cmds_since(start)) do
+  for _, sc in ipairs(cmd.Scalars) do
+    if cmd.DeviceIndex == 4 then t4 = math.max(t4, sc.Scalar) else t5 = math.max(t5, sc.Scalar) end
+  end
+end
+check(t5 >= 0.5 and t4 == 0, "test buzzes only the chosen toy (" .. t4 .. ", " .. t5 .. ")")
+
+-- 42. Overall strength scales one toy only
+OnPausedChanged(true, true)
+pause_frame(2)
+if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
+for _ = 1, 10 do click("<", 2, "left", "button") end
+pause_frame(1)
+check(find_widget("Overall strength 50%", 1, "button"), "partner's overall strength at 50%")
+OnPausedChanged(false, false)
+frame(60)
+pk = device_peaks(30, function() shot(1000) end)
+check(pk[5][0] > 0 and pk[5][0] <= pk[4][1] * 0.6, "partner's toy plays at half strength (" .. pk[5][0] .. " vs " .. pk[4][1] .. ")")
+frame(60)
 
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
