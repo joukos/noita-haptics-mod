@@ -331,6 +331,24 @@ function Engine:kick(now, what)
   self:pulse(now, "impulse", peak, 0.02, 0.09, 0.12, nil, "kicks")
 end
 
+-- Telekinetic Kick perk. A grab is a soft swell as the object lifts toward
+-- her; a throw is a quick whoosh that sweeps from the steady motor into the
+-- hits motor; an object slipping away is a small fade. Bigger objects
+-- (size 0..1) feel heavier.
+function Engine:telekinesis(now, action, size)
+  size = math.max(0, math.min(1, size or 0.4))
+  local E = "kicks"
+  if action == "grab" then
+    self:pulse(now, "ambient", 0.25 + 0.25 * size, 0.15, 0.05, 0.22, nil, E)
+  elseif action == "throw" then
+    local peak = 0.4 + 0.35 * size
+    self:pulse(now, "ambient", peak, 0.04, 0.03, 0.18, nil, E)
+    self:pulse(now, "impulse", peak * 0.8, 0.05, 0.03, 0.25, 0.06, E)
+  else
+    self:pulse(now, "ambient", 0.15 + 0.1 * size, 0.02, 0.02, 0.2, nil, E)
+  end
+end
+
 -- UI and inventory actions: short clicks on the hits motor. Their strength is
 -- set only by the UI slider (gain "ui"), since they happen very often.
 local UI_PATTERNS = {

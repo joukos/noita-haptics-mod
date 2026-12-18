@@ -48,7 +48,7 @@ that number, so what you feel matches what you see.
 | Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. |
 | Explosions | Anything that explodes on screen, yours or not, sized by the game's own screen shake and its distance. It lands on one motor and rolls to the other; rockets and bigger leave a rumble rocking between them. |
 | Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. |
-| Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. |
+| Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. With the Telekinetic Kick perk: a soft swell when an object lifts, and a whoosh when it's thrown. |
 | Landing | A low thud sized by how far Minä fell. Small hops don't count. |
 | Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. |
 | Damage | A spike sized by how much health the hit took. |
@@ -124,7 +124,7 @@ follows them unless you change a value for it in the [Toys] panel.
 - **Idle level** (0 to 30%): a gentle constant buzz while playing.
 - **Same on both motors**: drive both motors with everything.
 - **Stop when paused**, **Status line outside the inventory**.
-- **Log events**: writes every event to `logger.txt`, for troubleshooting.
+- **Log events**: writes every event to `haptics_log.txt`, for troubleshooting.
 
 ## Intiface on your phone
 
@@ -151,12 +151,13 @@ noticeable extra lag.
 - **The toy keeps disconnecting**: move the Bluetooth adapter or phone closer,
   or lower **Updates per second**. When a toy drops, the mod asks Intiface to
   look for it again, so it comes back without restarting anything.
-- Every Haptics message also goes to `logger.txt` in the Noita folder.
+- Every Haptics message also goes to `haptics_log.txt` in the mod's folder
+  (`Noita/mods/noita_haptics/`).
 
 ## Reporting problems
 
 Open an issue with what happened, your setup (Windows or Linux, toy, where
-Intiface runs) and the `Haptics` lines from `logger.txt`, written with
+Intiface runs) and `mods/noita_haptics/haptics_log.txt`, written with
 **Log events** turned on. The issue form asks for all of it.
 
 Note: the mod can't go on the Steam Workshop. It needs unsafe mods to talk to

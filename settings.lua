@@ -76,7 +76,7 @@ mod_settings = {
   {
     id = "gain_kicks",
     ui_name = "Kicks",
-    ui_description = "A medium punch when Mina's kick connects with a creature, item or prop. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
+    ui_description = "A medium punch when Mina's kick connects with a creature, item or prop, and the Telekinetic Kick perk's grab and throw. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
@@ -225,7 +225,7 @@ mod_settings = {
   {
     id = "debug_log",
     ui_name = "Log events",
-    ui_description = "Write every event (shots, hits, kicks, explosions) and where it came from to logger.txt in the Noita folder. For troubleshooting.",
+    ui_description = "Write every event (shots, hits, kicks, explosions) and where it came from to haptics_log.txt in the mod's folder (Noita/mods/noita_haptics). For troubleshooting.",
     value_default = false,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },
