@@ -87,6 +87,9 @@ local function inspect(id, player)
   if not proj and hole_radius then return { kind = "black_hole", black_hole = hole_radius, file = file } end
   if proj then
     local info = { kind = "projectile", black_hole = hole_radius, file = file }
+    local name = file:match("([^/]*)%.xml$") or ""
+    info.lightning = EntityGetFirstComponentIncludingDisabled(id, "LightningComponent") ~= nil
+      or name:find("lightning", 1, true) ~= nil or name:find("thunder", 1, true) ~= nil
     if get2(proj, "on_death_explode") then
       info.shake = tonumber(get_obj2(proj, "config_explosion", "camera_shake")) or 0
       info.radius = tonumber(get_obj2(proj, "config_explosion", "explosion_radius")) or 0
@@ -132,6 +135,7 @@ end
 --   { type = "shot_shake", shake = n, distance = px }
 --   { type = "own_shot", power = 0..1 }   a new projectile fired by Minä
 --   { type = "quake", distance = px }      the Earthquake spell took effect
+--   { type = "lightning", distance = px }  someone else's lightning bolt
 --   { type = "new_file", file = path }     with report_files on: a kind of
 --                                          projectile not seen before
 -- and keeps self.black_hole (0..1) up to date.
@@ -158,6 +162,10 @@ function Watch:update(now, player)
       if info and info.kind == "quake" and not self.first_scan then
         local x, y = EntityGetTransform(id)
         events[#events + 1] = { type = "quake", distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2) }
+      elseif info and info.kind == "projectile" and info.lightning and not info.by_player
+         and not self.first_scan then
+        local x, y = EntityGetTransform(id)
+        events[#events + 1] = { type = "lightning", distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2) }
       elseif info and info.kind == "projectile" and info.by_player and not self.first_scan then
         events[#events + 1] = { type = "own_shot", power = info.shot_power }
       elseif info and info.kind == "projectile" and info.shot_shake > 0

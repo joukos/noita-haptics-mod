@@ -1579,6 +1579,21 @@ frame(2)
 EntityGetFirstComponentIncludingDisabled, ComponentGetValue2 = base_first4, base_get4
 end
 
+-- 54. Lightning bolts: a hard crack through both motors
+do
+  world.projectiles[740] = { damage = 0.1, radius = 0 }
+  world.filenames[740] = "data/entities/projectiles/deck/lightning.xml"
+  local bolt = device_peaks(40, function() shot(740) end)
+  check(bolt[4][0] >= 0.8 and bolt[4][1] >= 0.9, "own lightning bolt cracks both motors (" .. bolt[4][0] .. ", " .. bolt[4][1] .. ")")
+  frame(30)
+  world.projectiles[741] = { damage = 0.1, radius = 0, mWhoShot = 999 }
+  world.filenames[741] = "data/entities/projectiles/deck/lightning.xml"
+  local theirs = device_peaks(40, function() place(741, 100, 0, { projectile = true }) end)
+  check(theirs[4][0] > 0.3 and theirs[4][1] > 0.4 and theirs[4][1] < bolt[4][1], "someone else's bolt nearby cracks a bit softer (" .. theirs[4][0] .. ", " .. theirs[4][1] .. ")")
+  world.entities[741].alive = false
+  frame(30)
+end
+
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)

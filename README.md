@@ -45,7 +45,7 @@ that number, so what you feel matches what you see.
 
 | Event | How it feels |
 | ----- | ------------ |
-| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. |
+| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. Lightning bolts crack hard through both motors, with a short roll of thunder after. |
 | Explosions | Anything that explodes on screen, yours or not, sized by the game's own screen shake and its distance. It lands on one motor and rolls to the other; rockets and bigger leave a rumble rocking between them. |
 | Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. A low, grinding churn while a black hole is eating through the world on screen. |
 | Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. With the Telekinetic Kick perk: a soft swell when an object lifts, and a whoosh when it's thrown. |

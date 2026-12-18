@@ -155,6 +155,20 @@ function Engine:shot(now, power, count)
   self:pulse(now, "impulse", peak, 0.01, 0.05, 0.08, nil, "shots")
 end
 
+-- A lightning bolt (Minä's own, or someone else's at strength 0..1): a hard
+-- crack through both motors at once, a couple of fast crackles on the hits
+-- motor, and a short low roll of thunder after it on the steady motor.
+function Engine:lightning(now, strength)
+  local s = math.max(0, math.min(1, strength or 1))
+  if s < 0.05 then return end
+  local E = "shots"
+  self:pulse(now, "impulse", 1.0 * s, 0.003, 0.07, 0.08, nil, E)
+  self:pulse(now, "ambient", 0.85 * s, 0.003, 0.06, 0.12, nil, E)
+  self:pulse(now, "impulse", 0.6 * s, 0.005, 0.03, 0.04, 0.17, E)
+  self:pulse(now, "impulse", 0.45 * s, 0.005, 0.03, 0.04, 0.26, E)
+  self:pulse(now, "ambient", 0.5 * s, 0.08, 0.12, 0.55, 0.2, E)
+end
+
 -- Damage taken. share = damage as a share of max HP.
 -- A spike on the hits motor sized by the hit; big hits and explosions also
 -- push the steady motor so they are felt through the whole toy.

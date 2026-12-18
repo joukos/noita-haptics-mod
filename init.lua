@@ -359,6 +359,7 @@ end
 local function read_game_events(t)
   local shots = take_global("noita_haptics_shot_count")
   local shot_power = take_global("noita_haptics_shot_power")
+  local lightning = take_global("noita_haptics_shot_lightning") > 0
   local hit = take_global("noita_haptics_hit")
   local explosive = take_global("noita_haptics_hit_explosion") > 0
   local kick = take_global("noita_haptics_kick")
@@ -374,6 +375,10 @@ local function read_game_events(t)
     S.engine:shot(t, shot_power, shots)
     S.last_hook_shot = t
     debug_log("shot x%d power %.2f (hook)", shots, shot_power)
+    if lightning then
+      S.engine:lightning(t, 1)
+      debug_log("lightning bolt")
+    end
   end
   if hit > 0 then
     S.engine:hit(t, hit, explosive)
@@ -443,6 +448,9 @@ local function read_game_events(t)
       -- the Earthquake spell: sized like an oil barrel blast at that distance
       S.engine:quake(t, S.haptics.shake_strength(30, ev.distance, 300))
       debug_log("earthquake spell at %d px", ev.distance)
+    elseif ev.type == "lightning" then
+      S.engine:lightning(t, 0.8 / (1 + (ev.distance / 250) ^ 2))
+      debug_log("lightning by another at %d px", ev.distance)
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)
