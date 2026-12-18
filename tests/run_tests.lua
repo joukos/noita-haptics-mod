@@ -1449,11 +1449,17 @@ EntityGetFirstComponent = function(e, t)
   if e == 1 and t == "ControlsComponent" then return 15 end
   return base_first3(e, t)
 end
+local base_old_get = ComponentGetValue
+ComponentGetValue = function(c, field)
+  if c == 14 and field == "mBodyID" then return tostring(world.tk_body) end
+  if base_old_get then return base_old_get(c, field) end
+end
 local base_children = world.children[1]
 world.children[1] = { 98, 99 }
 local base_get3 = ComponentGetValue2
 ComponentGetValue2 = function(c, field)
-  if c == 14 and field == "mBodyID" then return world.tk_body end
+  if c == 14 and field == "mBodyID" then return nil end  -- 64-bit: ComponentGetValue2 can't read it
+  if c == 14 and field == "mState" then return world.tk_body ~= 0 and 1 or 0 end
   if c == 14 and field == "mStartBodyMaxExtent" then return world.tk_extent end
   if c == 15 and field == "mButtonFrameKick" then return world.kick_frame end
   return base_get3(c, field)
@@ -1490,8 +1496,15 @@ check(throw_a > 0.4 and throw_b > 0.3, "throwing it whooshes through both motors
 tk_peaks(function() world.tk_body = 777 end)
 local drop_a, drop_b = tk_peaks(function() world.tk_body = 0 end)
 check(drop_a > 0 and drop_a < throw_a and drop_b == 0, "losing it without a kick is a small fade (" .. drop_a .. ")")
+local with_body_text = ComponentGetValue
+ComponentGetValue = function() return nil end   -- if mBodyID can't be read at all, mState still works
+local st_a = tk_peaks(function() world.tk_body = 555 end)
+local st_throw = tk_peaks(function() world.kick_frame = tk_frame; world.tk_body = 0 end)
+check(st_a > 0.15 and st_throw > 0.4, "grab and throw follow mState alone (" .. st_a .. ", " .. st_throw .. ")")
+ComponentGetValue = with_body_text
 EntityGetFirstComponent, ComponentGetValue2 = base_first3, base_get3
 world.children[1] = base_children
+ComponentGetValue = base_old_get
 GameGetFrameNum = nil
 frame(10)
 

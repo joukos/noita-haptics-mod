@@ -48,7 +48,7 @@ end
 
 function Watch:reset()
   self.on_ground, self.top_y, self.vy, self.liquid_count, self.liquid = nil, nil, 0, 0, nil
-  self.tk_body, self.tk_size, self.tk_comp, self.tk_wait = nil, nil, nil, nil
+  self.tk_body, self.tk_size, self.tk_comp, self.tk_wait, self.tk_state = nil, nil, nil, nil, nil
 end
 
 -- Object size for the telekinesis effects, 0..1 (about 40 px across = 1).
@@ -77,21 +77,50 @@ local function find_telekinesis(player)
   end
 end
 
+-- What the telekinesis component holds: state (0 = nothing, 1 = holding)
+-- and body (the held physics body, 0 = none). ComponentGetValue2 can't read
+-- the 64-bit mBodyID, so it's read with the older ComponentGetValue, which
+-- gives text. Both nil when the component is gone.
+local function read_telekinesis(tk)
+  local state = tonumber(get2(tk, "mState"))
+  local body
+  if ComponentGetValue then
+    local ok, text = pcall(ComponentGetValue, tk, "mBodyID")
+    if ok then body = tonumber(text) end
+    if state == nil then
+      ok, text = pcall(ComponentGetValue, tk, "mState")
+      if ok then state = tonumber(text) end
+    end
+  end
+  return state, body
+end
+
 function Watch:telekinesis(player, events)
-  if self.tk_comp and (self.tk_player ~= player or get2(self.tk_comp, "mBodyID") == nil) then
-    self.tk_comp = nil
+  local state, body
+  if self.tk_comp then
+    state, body = read_telekinesis(self.tk_comp)
+    if self.tk_player ~= player or (state == nil and body == nil) then self.tk_comp = nil end
   end
   if not self.tk_comp then
     self.tk_wait = (self.tk_wait or 0) - 1
     if self.tk_wait > 0 then self.tk_body = nil return end
     self.tk_wait = 60
     self.tk_comp, self.tk_player = find_telekinesis(player), player
-    if self.tk_comp then events[#events + 1] = { type = "telekinesis", action = "found" } end
+    if not self.tk_comp then self.tk_body = nil return end
+    state, body = read_telekinesis(self.tk_comp)
+    if self.tk_comp ~= self.tk_reported then
+      self.tk_reported = self.tk_comp
+      events[#events + 1] = { type = "telekinesis", action = "found", state = state, body = body }
+    end
   end
   local tk = self.tk_comp
-  if not tk then self.tk_body = nil return end
-  local body = tonumber(get2(tk, "mBodyID")) or 0
-  local held = body ~= 0
+  -- The held body tells best; the state is the fallback.
+  local held
+  if body ~= nil then held = body ~= 0 else held = (state or 0) ~= 0 end
+  if state ~= self.tk_state then
+    events[#events + 1] = { type = "telekinesis", action = "state", state = state, body = body }
+    self.tk_state = state
+  end
   if held and not self.tk_body then
     self.tk_size = tk_size(tk)
     events[#events + 1] = { type = "telekinesis", action = "grab", size = self.tk_size }
@@ -100,10 +129,10 @@ function Watch:telekinesis(player, events)
     local controls = EntityGetFirstComponent(player, "ControlsComponent")
     local kick_frame = tonumber(get2(controls, "mButtonFrameKick"))
     local frame = GameGetFrameNum and GameGetFrameNum()
-    if kick_frame and frame and frame - kick_frame <= 3 then action = "throw" end
+    if kick_frame and frame and frame - kick_frame <= 10 then action = "throw" end
     events[#events + 1] = { type = "telekinesis", action = action, size = self.tk_size or 0.4 }
   end
-  self.tk_body = held and body or nil
+  self.tk_body = held or nil
 end
 
 function Watch:update(player)

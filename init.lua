@@ -413,7 +413,9 @@ local function read_game_events(t)
       S.engine:land(t, ev.fall, ev.speed, ev.in_liquid)
       debug_log("landed after %d px at %d px/s%s", ev.fall, ev.speed, ev.in_liquid and " (in liquid)" or "")
     elseif ev.type == "telekinesis" and ev.action == "found" then
-      print("Haptics: Telekinetic Kick perk found")
+      print(string.format("Haptics: Telekinetic Kick perk found (state %s, body %s)", tostring(ev.state), tostring(ev.body)))
+    elseif ev.type == "telekinesis" and ev.action == "state" then
+      debug_log("telekinesis state %s, body %s", tostring(ev.state), tostring(ev.body))
     elseif ev.type == "telekinesis" then
       S.engine:telekinesis(t, ev.action, ev.size)
       debug_log("telekinesis %s (size %.2f)", ev.action, ev.size)
