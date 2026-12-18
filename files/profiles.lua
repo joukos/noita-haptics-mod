@@ -2,8 +2,8 @@
 -- and which motor plays the hits.
 --
 -- A toy only stores the values someone changed in the panel. Everything else
--- follows the Mod Settings, so those keep working as the defaults for every
--- toy and for toys seen for the first time.
+-- follows the built-in defaults (init.lua), which toys seen for the first
+-- time start with.
 --
 -- Settings travel as a short share code such as NH1-AAAAAAA62K2K: the
 -- letters after "NH1-" are the values in FIELDS order, then a check letter.
@@ -118,14 +118,14 @@ function Profiles:known()
 end
 
 -- value, true when the toy has its own value for the field;
--- defaults[field], false when it follows the Mod Settings.
+-- defaults[field], false when it follows the defaults.
 function Profiles:get(key, field, defaults)
   local t = self.toys[key]
   if t and t[field] ~= nil then return t[field], true end
   return defaults[field], false
 end
 
--- Set one value (nil = follow the Mod Settings again).
+-- Set one value (nil = follow the default again).
 function Profiles:set(key, field, value)
   local f = BY_ID[field]
   if not f then return end
@@ -164,7 +164,7 @@ function Profiles:toggle_off(key, field, defaults)
   end
 end
 
--- Forget a toy's own values: it follows the Mod Settings again.
+-- Forget a toy's own values: it follows the defaults again.
 function Profiles:reset(key)
   self.toys[key] = nil
   self.last_on[key] = nil
@@ -175,6 +175,35 @@ function Profiles:resolve(key, defaults)
   local out = {}
   for _, f in ipairs(M.FIELDS) do out[f.id] = (self:get(key, f.id, defaults)) end
   return out
+end
+
+-- Older versions also had the levels in Mod Settings, as the defaults for
+-- every toy. Copy any that someone changed into each known toy that doesn't
+-- have its own value for it. get(name) reads an old setting (nil = unset).
+-- Returns how many values were copied.
+function M.move_old_settings(profiles, get, defaults)
+  local old = {}
+  for _, f in ipairs(M.FIELDS) do
+    if f.kind == "gain" then
+      local v = tonumber(get("gain_" .. f.id))
+      if v and v ~= defaults[f.id] then old[f.id] = v end
+    end
+  end
+  if get("ui_feedback") == true then old.ui = tonumber(get("ui_intensity")) or 0.3 end
+  local idle = tonumber(get("idle_level"))
+  if idle and idle > 0 then old.idle = idle end
+  if get("swap_motors") == true then old.hits = 1 end
+  local count = 0
+  for _, key in ipairs(profiles:known()) do
+    for field, v in pairs(old) do
+      local _, own = profiles:get(key, field, defaults)
+      if not own then
+        profiles:set(key, field, v)
+        count = count + 1
+      end
+    end
+  end
+  return count
 end
 
 -- Share codes ------------------------------------------------------------
@@ -217,7 +246,7 @@ function M.decode(text)
 end
 
 -- Give a toy every value from a code (values an older code lacks follow the
--- Mod Settings).
+-- defaults).
 function Profiles:apply(key, values)
   for _, f in ipairs(M.FIELDS) do self:set(key, f.id, values[f.id]) end
 end

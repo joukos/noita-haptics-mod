@@ -55,7 +55,7 @@ that number, so what you feel matches what you see.
 | Low health | A heartbeat below 25% health, faster as it drops. |
 | Electrocution | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. |
 | Death | A slow, somber wave of fading echoes. |
-| Inventory clicks | Optional, off by default: short clicks when you open the inventory, move spells or switch wands. Nice for letting spectators feel your wand building. |
+| Inventory clicks | Optional, off by default (turn it up per toy in the [Toys] panel): short clicks when you open the inventory, move spells or switch wands. Nice for letting spectators feel your wand building. |
 | Screen-shaking enemy shots | A light kick when an enemy fires a rocket or the like. |
 
 Toys with two motors split the work: one plays the steady feel (rumbles,
@@ -79,15 +79,21 @@ closes.
 
 ## Per-toy settings
 
-Open the inventory and click **[Toys]**. You get one row per toy and one
-column per kind of event (hover an icon to see its name):
+This is where you set how strong each kind of event is. Open the inventory
+and click **[Toys]**. You get one row per toy and one column per kind of
+event (hover an icon to see its name):
 
 - **Cells**: left click +10%, right click -10%. Shift+left click turns the
-  effect off for that toy, and back on. Shift+right click makes it follow the
-  Mod Settings again. White numbers are set for that toy, grey ones come from
-  the Mod Settings, and "-" means off.
+  effect off for that toy, and back on. Shift+right click puts it back to the
+  default. White numbers are set for that toy, grey ones are the defaults
+  (100% for events; inventory clicks and the idle hum start off), and "-"
+  means off.
 - **All**: the toy's overall strength, on top of Maximum intensity.
 - **Hits on**: which motor plays the short hits, on toys with two motors.
+  If the Home test shows the long buzz on the motor you'd rather have for
+  hits, switch it here.
+- The clicks column is **inventory clicks**, and the last one is the **idle
+  hum**, a gentle constant buzz while playing.
 - **[Test]**: buzzes only that toy, so you can tell the rows apart.
 - The small bars left of each name show what its motors are doing right now.
 
@@ -98,12 +104,12 @@ kept.
 **Sharing settings:** click a toy's name to pick it, then **[Copy code]** puts
 its settings on the clipboard as a short code like `NH1-AAAAAAA62K2K`. To use
 someone's code, copy it, pick your toy and click **[Paste code]**. **[Reset]**
-makes the picked toy follow the Mod Settings again.
+puts the picked toy back to the defaults.
 
 ## Mod settings
 
-Under **Mods > Mod settings**. These are the defaults for every toy; a toy
-follows them unless you change a value for it in the [Toys] panel.
+Under **Mods > Mod settings**. These apply to every toy; event strengths are
+per toy, in the [Toys] panel above.
 
 - **Intiface address**: where Intiface's server is. Leave it as
   `ws://127.0.0.1:12345` when Intiface runs on the same computer; set it to
@@ -111,17 +117,10 @@ follows them unless you change a value for it in the [Toys] panel.
 - **Maximum intensity**: a hard cap on everything the mod sends. Default 60%.
 - **Updates per second**: how often toys get new commands (default 10). Lower
   it if a toy keeps dropping its Bluetooth connection.
-- **Swap motors**: if the test buzz shows the long buzz on the motor you'd
-  rather have for hits.
-- **Strength per effect**, 0% to 200% (0% turns it off): Wand shots,
-  Explosions and screen shake, Earthquakes and big events, Kicks, Landing,
-  Liquids, Damage taken, Low health heartbeat, Electrocution, Death.
-- **UI and inventory clicks** (on/off) and **UI click strength** (0 to 100%).
 - **Keep feeling the world after death**: explosions and screen-shaking shots
   keep coming through behind the game-over screen.
 - **Smoothing: ramp-up** (0 to 1 s) and **fade-out** (0 to 2 s): glide between
   levels instead of jumping. Stopping and pausing still cut off at once.
-- **Idle level** (0 to 30%): a gentle constant buzz while playing.
 - **Same on both motors**: drive both motors with everything.
 - **Stop when paused**, **Status line outside the inventory**.
 - **Log events**: writes every event to `haptics_log.txt`, for troubleshooting.

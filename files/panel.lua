@@ -2,12 +2,12 @@
 -- open. One row per toy, one column per kind of event.
 --
 -- Cells: left click +1 step, right click -1 step, Shift+left click off / back
--- on, Shift+right click back to the Mod Settings value.
+-- on, Shift+right click back to the default.
 --
 -- draw(gui, ctx) returns true when the panel should close. ctx:
 --   toys      connected toys: { key=, motors=, live={0..1 per motor} }
 --   profiles  files/profiles.lua object (changed in place)
---   defaults  values from the Mod Settings
+--   defaults  the built-in values every toy starts with
 --   status    connection text for the title row
 --   shift     Shift is held
 --   message   short text for the footer (optional)
@@ -75,7 +75,7 @@ local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
 
 local function describe(f, v, own)
   local value = (not v or v <= 0) and "off" or (percent(v) .. "%")
-  local from = own and "set for this toy" or "from Mod Settings"
+  local from = own and "set for this toy" or "default"
   local how
   if f.kind == "gain" then
     how = "100% = normal strength, 200% = double."
@@ -84,7 +84,7 @@ local function describe(f, v, own)
   end
   return f.label .. ": " .. value .. " (" .. from .. ")",
     how .. "\nLeft click: +" .. percent(f.step) .. "%   Right click: -" .. percent(f.step) .. "%"
-    .. "\nShift+left click: off / back on   Shift+right click: use Mod Settings"
+    .. "\nShift+left click: off / back on   Shift+right click: back to default"
 end
 
 -- One value cell. Returns true if the value changed.
@@ -280,7 +280,7 @@ function M.draw(gui, ctx)
     P:reset(M.selected)
     changed = true
   end
-  tooltip(gui, "Reset", "The picked toy follows the Mod Settings again.")
+  tooltip(gui, "Reset", "The picked toy goes back to the defaults.")
 
   if GuiIdPop then GuiIdPop(gui) end
   if changed and ctx.on_changed then ctx.on_changed() end

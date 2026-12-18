@@ -284,9 +284,33 @@ for _, cmd in ipairs(scalar_cmds_since(mark)) do
 end
 check(cap_peak <= 0.25 and cap_peak > 0.1, "cap limits peak (" .. cap_peak .. ")")
 
+-- Per-toy values, the way the [Toys] panel sets them (nil = back to default)
+local function mod_state()
+  -- init.lua keeps its state in a local; find it through the callbacks' upvalues
+  local seen = {}
+  local function search(fn, depth)
+    if depth > 4 or seen[fn] then return end
+    seen[fn] = true
+    for i = 1, 200 do
+      local name, v = debug.getupvalue(fn, i)
+      if not name then break end
+      if name == "haptics_state" or name == "S" then return v end
+      if type(v) == "function" then
+        local found = search(v, depth + 1)
+        if found then return found end
+      end
+    end
+  end
+  return search(OnWorldPostUpdate, 0)
+end
+local function toy_set(field, value)
+  local st = mod_state()
+  for _, toy in ipairs(st.client:toys()) do st.profiles:set(toy.key, field, value) end
+end
+
 -- 5. Swap motors: long buzz moves to index 1
 settings["noita_haptics.max_intensity"] = 1.0
-settings["noita_haptics.swap_motors"] = true
+toy_set("hits", 1)
 clock = clock + 3
 frame(1)
 mark = #server.sent
@@ -314,7 +338,7 @@ end
 check(after_panic == 0, "stays silent after panic")
 
 -- 7. Pause silences
-settings["noita_haptics.swap_motors"] = false
+toy_set("hits", nil)
 keys_down[74] = true
 frame(10)
 OnPausedChanged(true, false)
@@ -463,13 +487,13 @@ p = peaks_during(120)
 check(p[0] == 0, "heartbeat stops when healed")
 
 -- 18. Settings turn effects off
-settings["noita_haptics.gain_shots"] = 0
+toy_set("shots", 0)
 clock = clock + 1.1
 frame(1)
 shot(501)
 p = peaks_during(20)
 check(p[1] == 0, "wand shots can be turned off")
-settings["noita_haptics.gain_shots"] = 1
+toy_set("shots", nil)
 
 -- 19. Events while paused are dropped, not replayed later
 clock = clock + 1.1
@@ -681,18 +705,18 @@ clock = clock + 1.1
 frame(60)
 
 -- Gain 200% makes a weak shot stronger; 0% turns it off
-settings["noita_haptics.gain_shots"] = 2
+toy_set("shots", 2)
 clock = clock + 1.1
 frame(1)
 shot(500)
 p = peaks_during(20)
 check(p[1] >= 0.85, "200% gain doubles a weak shot (" .. p[1] .. ")")
-settings["noita_haptics.gain_shots"] = 1
+toy_set("shots", nil)
 clock = clock + 1.1
 frame(60)
 
 -- Idle level on the steady motor, off when paused
-settings["noita_haptics.idle_level"] = 0.15
+toy_set("idle", 0.16)
 clock = clock + 1.1
 p = peaks_during(30)
 check(p[0] > 0.1 and p[0] < 0.2 and p[1] == 0, "idle level on the steady motor only (" .. p[0] .. ")")
@@ -702,7 +726,7 @@ for _ = 1, 10 do clock = clock + 1 / 60; OnPausePreUpdate() end
 cut = scalar_cmds_since(mark)
 check(#cut > 0 and cut[#cut].Scalars[1].Scalar == 0, "idle stops when paused")
 OnPausedChanged(false, false)
-settings["noita_haptics.idle_level"] = 0
+toy_set("idle", nil)
 clock = clock + 1.1
 frame(30)
 
@@ -790,8 +814,7 @@ check(p[1] == 0, "UI clicks are off by default")
 world.inventory_open = false
 frame(10)
 
-settings["noita_haptics.ui_feedback"] = true
-settings["noita_haptics.ui_intensity"] = 0.5
+toy_set("ui", 0.5)
 clock = clock + 1.1
 frame(10)
 
@@ -848,7 +871,7 @@ OnPausedChanged(false, false)
 frame(60)
 
 -- Slider at 0 silences them
-settings["noita_haptics.ui_intensity"] = 0
+toy_set("ui", 0)
 clock = clock + 1.1
 frame(2)
 world.inventory_open = true
@@ -877,7 +900,7 @@ p = kick_at(1210, 0)
 check(p[1] == 0, "no body at the foot, no punch")
 
 -- 31. Death: a slow, descending, echoing wave, even through a pause
-settings["noita_haptics.ui_feedback"] = false
+toy_set("ui", nil)
 clock = clock + 1.1
 frame(60)
 OnPlayerDied(1)
@@ -1063,7 +1086,7 @@ click("Explosions:", 2, "left", "imgbtn")
 held[225] = nil
 pause_frame(1)
 check(find_widget("Explosions: off (set for this toy)", 1, "imgbtn"), "partner explosions show off")
-check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "own explosions still follow Mod Settings")
+check(find_widget("Explosions: 100% (default)", 1, "imgbtn"), "own explosions still follow the default")
 check(type(settings["noita_haptics.toys"]) == "string" and settings["noita_haptics.toys"]:find("Partner Toy="), "change is saved")
 -- right click lowers the first toy's shots by 10%
 click("Wand shots:", 1, "right", "imgbtn")
@@ -1074,7 +1097,7 @@ held[225] = true
 click("Wand shots:", 1, "right", "imgbtn")
 held[225] = nil
 pause_frame(1)
-check(find_widget("Wand shots: 100% (from Mod Settings)", 1, "imgbtn"), "shift+right click returns to Mod Settings")
+check(find_widget("Wand shots: 100% (default)", 1, "imgbtn"), "shift+right click returns to the default")
 world.inventory_open = false; OnPausedChanged(false, false)
 frame(60)
 pk = device_peaks(0, function() explode(703, 30, 0, 20, 30, true) end)
@@ -1131,7 +1154,7 @@ pause_frame(1)
 check(has_text("Not pasted"), "bad paste is reported")
 click("[Reset]", 1, "left", "button")
 pause_frame(1)
-check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "reset returns the toy to Mod Settings")
+check(find_widget("Explosions: 100% (default)", 1, "imgbtn"), "reset returns the toy to the defaults")
 click("Satisfyer Plug-ilicious 2", 1, "left", "button")  -- unpick
 clip_text = nil
 click("[Copy code]", 1, "left", "button")
@@ -1239,13 +1262,13 @@ check(pk[4][0] >= 0.4 and pk[4][1] >= 0.4, "the Earthquake spell rumbles (" .. p
 world.entities[710].alive = false
 frame(120)
 -- quakes off for the partner in the panel
-settings["noita_haptics.gain_quakes"] = 0
+toy_set("quakes", 0)
 clock = clock + 1.1
 frame(2)
 globals["noita_haptics_quake"] = "150"
 pk = device_peaks(60)
-check(pk[4][0] == 0 and pk[5][0] == 0, "0% in Mod Settings turns quakes off")
-settings["noita_haptics.gain_quakes"] = nil
+check(pk[4][0] == 0 and pk[5][0] == 0, "quakes at 0% for the toys turns them off")
+toy_set("quakes", nil)
 clock = clock + 1.1
 frame(2)
 
@@ -1568,12 +1591,12 @@ local trig = device_peaks(60, function() place(hole_id, 40, 0, { projectile_play
 world.entities[hole_id].alive = false
 frame(30)
 check(trig[4][0] == 0, "not the death-trigger version while it flies")
-settings["noita_haptics.gain_quakes"] = 0
+toy_set("quakes", 0)
 clock = clock + 1.1
 frame(2)
 local off_a = hole_levels(40, 16)
-check(off_a == 0, "follows the Earthquakes slider (" .. off_a .. ")")
-settings["noita_haptics.gain_quakes"] = nil
+check(off_a == 0, "follows the toy's Earthquakes level (" .. off_a .. ")")
+toy_set("quakes", nil)
 clock = clock + 1.1
 frame(2)
 EntityGetFirstComponentIncludingDisabled, ComponentGetValue2 = base_first4, base_get4
@@ -1592,6 +1615,24 @@ do
   check(theirs[4][0] > 0.3 and theirs[4][1] > 0.4 and theirs[4][1] < bolt[4][1], "someone else's bolt nearby cracks a bit softer (" .. theirs[4][0] .. ", " .. theirs[4][1] .. ")")
   world.entities[741].alive = false
   frame(30)
+end
+
+-- 55. Levels that used to be in Mod Settings move into the known toys, once
+do
+  local P = profiles.new()
+  P:set("Toy A", "shots", 1.5)          -- has its own value: kept
+  P:set("Toy B", "all", 0.5)
+  local old = { gain_shots = 0.5, gain_explosions = 1, gain_quakes = 0, idle_level = 0.1,
+                ui_feedback = true, ui_intensity = 0.4, swap_motors = true }
+  local defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
+                     damage = 1, heartbeat = 1, electric = 1, death = 1, ui = 0, idle = 0, all = 1, hits = 2 }
+  local n = profiles.move_old_settings(P, function(k) return old[k] end, defaults)
+  check(P:get("Toy A", "shots", defaults) == 1.5, "a toy's own value wins over the old Mod Settings one")
+  check(P:get("Toy B", "shots", defaults) == 0.5 and P:get("Toy B", "quakes", defaults) == 0, "old changed levels move into the toy")
+  check(select(2, P:get("Toy B", "explosions", defaults)) == false, "unchanged ones keep following the default")
+  check(P:get("Toy B", "ui", defaults) == 0.4 and P:get("Toy B", "hits", defaults) == 1 and P:get("Toy A", "idle", defaults) == 0.1, "clicks, idle and motor swap move too")
+  check(n == 9, "counts what moved (" .. n .. ")")
+  check(profiles.move_old_settings(profiles.new(), function() return nil end, defaults) == 0, "nothing to move on a fresh install")
 end
 
 print = real_print

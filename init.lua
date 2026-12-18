@@ -64,14 +64,16 @@ local haptics_state = {
   swap = false,
   stop_on_pause = true,
   show_panel = false,
-  gains = {},
   rise = 0,
   fall = 0,
   idle = 0,
   combine = false,
   hp_share = 1,
   hp_checked = -1,
-  defaults = {},       -- per-toy values from the Mod Settings
+  -- What every toy uses until it's changed for that toy in the [Toys] panel.
+  defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1,
+               ui = 0, idle = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
 }
@@ -102,6 +104,16 @@ local function setup()
   smoother = dofile_once(MOD_PATH .. "files/smoother.lua")
   S.profiles_mod = dofile_once(MOD_PATH .. "files/profiles.lua")
   S.profiles = S.profiles_mod.new(setting("toys", nil))
+  -- Older versions had these levels in Mod Settings too. Give their values
+  -- to the toys already known, once, so nobody's setup changes.
+  if not setting("levels_moved", false) then
+    local moved = S.profiles_mod.move_old_settings(S.profiles, function(name) return setting(name, nil) end, S.defaults)
+    if moved > 0 then
+      print("Haptics: moved " .. moved .. " levels from Mod Settings into the toys' own settings")
+      if ModSettingSet then ModSettingSet(MOD_ID .. ".toys", S.profiles:serialize()) end
+    end
+    if ModSettingSet then ModSettingSet(MOD_ID .. ".levels_moved", true) end
+  end
   S.panel = dofile_once(MOD_PATH .. "files/panel.lua")
   S.panel.setup(S.profiles_mod)
   S.clipboard = dofile_once(MOD_PATH .. "files/clipboard.lua")
@@ -133,30 +145,16 @@ local function read_settings(t)
   if t - S.settings_checked < 1 then return end
   S.settings_checked = t
   S.max_intensity = tonumber(setting("max_intensity", 0.6)) or 0.6
-  S.swap = setting("swap_motors", false) and true or false
   S.stop_on_pause = setting("stop_on_pause", true) and true or false
   S.show_panel = setting("status_outside_inventory", false) and true or false
   S.client:set_rate(tonumber(setting("update_rate", 10)) or 10)
-  for _, effect in ipairs({ "shots", "explosions", "quakes", "kicks", "landing", "liquids", "damage", "heartbeat", "electric", "death" }) do
-    local g = tonumber(setting("gain_" .. effect, 1)) or 1
-    S.gains[effect] = g
-    S.engine:set_gain(effect, g)
-  end
   S.rise = tonumber(setting("smooth_rise", 0)) or 0
   S.fall = tonumber(setting("smooth_fall", 0)) or 0
   S.engine:set_hold_extra(S.rise)
-  S.idle = tonumber(setting("idle_level", 0)) or 0
   S.combine = setting("combine_motors", false) and true or false
   S.after_death = setting("after_death", false) and true or false
   S.debug = setting("debug_log", false) and true or false
-  local ui_on = setting("ui_feedback", false) and true or false
-  local ui_level = ui_on and (tonumber(setting("ui_intensity", 0.3)) or 0.3) or 0
-  S.engine:set_gain("ui", ui_level)
-  -- What every toy uses unless changed for it in the panel.
-  local d = {}
-  for effect, g in pairs(S.gains) do d[effect] = g end
-  d.ui, d.idle, d.all, d.hits = ui_level, S.idle, 1, S.swap and 1 or 2
-  S.defaults = d
+  S.engine:set_gain("ui", S.defaults.ui)
 end
 
 local function save_profiles()
