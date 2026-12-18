@@ -1,9 +1,20 @@
 name: Release
 
-# Push a tag like v0.4.0 to build the mod zip and publish it as a release.
+# Push a tag like v0.4.0 (or publish a release on GitHub with a new tag) to
+# build the mod zip and attach it to the release. To rebuild an existing tag,
+# run this workflow by hand from the Actions tab and give the tag.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build, like v0.4.0-beta.1"
+        required: true
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_REPO: ${{ github.repository }}
 
 permissions:
   contents: write
@@ -13,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
 
       - name: Install tools
         run: sudo apt-get update && sudo apt-get install -y luajit zip unzip
@@ -34,15 +47,22 @@ jobs:
           cp -r mod.xml init.lua settings.lua README.md files bin "build/$out/"
           cp LICENSE "build/$out/"
           rm -f "build/$out/bin/.keep"
-          (cd build && zip -qr "../noita_haptics-${GITHUB_REF_NAME}.zip" "$out")
-          unzip -l "noita_haptics-${GITHUB_REF_NAME}.zip"
+          (cd build && zip -qr "../noita_haptics-${TAG}.zip" "$out")
+          unzip -l "noita_haptics-${TAG}.zip"
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A tag with a dash (v0.4.0-beta.1) makes a pre-release.
-          pre=""
-          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "noita_haptics-${GITHUB_REF_NAME}.zip" \
-            --title "Noita Haptics $GITHUB_REF_NAME" --generate-notes $pre
+          zip="noita_haptics-${TAG}.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # The release was made on GitHub first (which pushed the tag):
+            # keep its title and notes, just attach the zip.
+            gh release upload "$TAG" "$zip" --clobber
+          else
+            # A tag with a dash (v0.4.0-beta.1) makes a pre-release.
+            pre=""
+            case "$TAG" in *-*) pre="--prerelease" ;; esac
+            gh release create "$TAG" "$zip" \
+              --title "Noita Haptics $TAG" --generate-notes $pre
+          fi
