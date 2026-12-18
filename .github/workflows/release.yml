@@ -41,8 +41,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A tag with a dash (v0.4.0-beta.1) makes a pre-release.
-          pre=""
-          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "noita_haptics-${GITHUB_REF_NAME}.zip" \
-            --title "Noita Haptics $GITHUB_REF_NAME" --generate-notes $pre
+          zip="noita_haptics-${GITHUB_REF_NAME}.zip"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # The release was made on GitHub first (which pushed the tag):
+            # keep its title and notes, just attach the zip.
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          else
+            # A tag with a dash (v0.4.0-beta.1) makes a pre-release.
+            pre=""
+            case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+            gh release create "$GITHUB_REF_NAME" "$zip" \
+              --title "Noita Haptics $GITHUB_REF_NAME" --generate-notes $pre
+          fi

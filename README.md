@@ -168,8 +168,9 @@ installed by hand from the releases here.
 
 `luajit tests/run_tests.lua` (run from this folder) runs the mod against a fake
 Intiface server with stubbed Noita functions. No game or toy needed. GitHub
-Actions runs them on every push; pushing a tag like `v0.4.0` also builds the
-release zip and publishes it as a GitHub release.
+Actions runs them on every push. Pushing a tag like `v0.4.0`, or publishing a
+release on GitHub with a new tag, also builds the mod zip and attaches it to
+the release (a tag with a dash, like `v0.4.0-beta.1`, makes a pre-release).
 
 How it hears about things, in short: hook scripts on the player for shots and
 damage; a marker in the kick list for kicks; a watch on on-screen projectiles
