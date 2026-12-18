@@ -22,3 +22,6 @@ SOFTWARE.
 
 bin/pollnet.dll is pollnet (https://github.com/probable-basilisk/pollnet),
 MIT licensed, see bin/pollnet_LICENSE.txt.
+
+The images in assets/ are edited from Noita's sprites, which belong to
+Nolla Games, and are not covered by this license.

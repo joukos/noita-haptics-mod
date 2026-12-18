@@ -181,6 +181,13 @@ Files:
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `bin/pollnet.dll` is
+The mod's code is MIT licensed, see [LICENSE](LICENSE). `bin/pollnet.dll` is
 [pollnet](https://github.com/probable-basilisk/pollnet), also MIT licensed
 ([bin/pollnet_LICENSE.txt](bin/pollnet_LICENSE.txt)).
+
+The logo and social preview in `assets/` are edited from Noita's own sprites
+(the Ylialkemisti and two wands), which belong to Nolla Games. They are not
+covered by the MIT license.
+
+Noita Haptics is an unofficial fan mod. It is not made, endorsed or supported
+by Nolla Games. Noita is a trademark of Nolla Games.
