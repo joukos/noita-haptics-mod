@@ -190,4 +190,4 @@ The logo and social preview in `assets/` are edited from Noita's own sprites
 covered by the MIT license.
 
 Noita Haptics is an unofficial fan mod. It is not made, endorsed or supported
-by Nolla Games. Noita is a trademark of Nolla Games.
+by Nolla Games. Noita and its art belong to Nolla Games.
