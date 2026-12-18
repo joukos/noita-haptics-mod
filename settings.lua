@@ -183,10 +183,10 @@ mod_settings = {
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },
   {
-    id = "show_panel",
-    ui_name = "Show status panel",
-    ui_description = "Show connection status and Test / Stop buttons in the bottom-right corner. With the inventory open the [Toys] button always shows.",
-    value_default = true,
+    id = "status_outside_inventory",
+    ui_name = "Status line outside the inventory",
+    ui_description = "Also show the connection status and Test / Stop buttons while playing. They always show, with [Toys], when the inventory is open.",
+    value_default = false,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },
   {

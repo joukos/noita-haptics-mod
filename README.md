@@ -1,4 +1,4 @@
-# Noita Haptics (milestone 4, build 3: per-toy settings)
+# Noita Haptics (milestone 4, build 4: per-toy settings)
 
 Connects Noita to a Buttplug.io device through Intiface Central.
 
@@ -71,9 +71,11 @@ in a later milestone.
 | Home | Motor test: one long buzz on the "steady effects" motor, then two short buzzes on the "hits" motor. Also unmutes after a panic stop. |
 | End  | Panic: stop everything and mute until Home is pressed. |
 
-If the keys do nothing, use the **[Test]** and **[Stop]** buttons in the
-bottom-right corner instead. They sit next to a status line that shows whether
-Intiface and the toy are connected. You can hide the panel in the settings.
+If the keys do nothing, open the inventory: the **[Test]** and **[Stop]**
+buttons sit in the bottom-right corner, next to a status line that shows whether
+Intiface and the toy are connected, with **[Toys]** above them. To see them
+while playing too, turn on **Status line outside the inventory** in the
+settings.
 
 The toy also stops while the game is paused (setting), when Minä dies, and when
 Noita closes (Intiface stops devices when the client disconnects).
@@ -132,7 +134,7 @@ value for it in the [Toys] panel.
 - **Same on both motors**: drive both motors with everything.
 - **Log events**: writes every event (shots, hits, kicks, explosions) and where
   it was detected to `logger.txt`, for troubleshooting.
-- **Show status panel**, **Stop when paused**.
+- **Status line outside the inventory** (off by default), **Stop when paused**.
 
 ## Troubleshooting
 

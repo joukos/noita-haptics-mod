@@ -219,6 +219,8 @@ local function scalar_cmds_since(i)
   return out
 end
 
+settings["noita_haptics.status_outside_inventory"] = true -- most tests use the in-game status line
+
 -- 1. Connect and handshake
 frame(10)
 check(server.open_calls == 1, "opens one connection")
@@ -1165,6 +1167,19 @@ frame(2)
 seen = false
 for _, w in ipairs(widgets) do if w.label == "[Toys]" then seen = true end end
 check(not seen, "[Toys] hides when the inventory closes")
+
+-- 44. By default the status line only shows with the inventory open
+settings["noita_haptics.status_outside_inventory"] = nil
+clock = clock + 1.1
+frame(2)
+gui_texts, widgets = {}, {}
+frame(2)
+check(#gui_texts == 0 and #widgets == 0, "nothing drawn while playing by default")
+world.inventory_open = true
+frame(2)
+check(has_text("^Haptics:") and find_widget("[Toys]", 1, "button"), "status line and [Toys] show with the inventory open")
+world.inventory_open = false
+frame(2)
 
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))

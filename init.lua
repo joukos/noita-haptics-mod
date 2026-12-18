@@ -30,7 +30,7 @@ local haptics_state = {
   max_intensity = 0.6,
   swap = false,
   stop_on_pause = true,
-  show_panel = true,
+  show_panel = false,
   gains = {},
   rise = 0,
   fall = 0,
@@ -100,7 +100,7 @@ local function read_settings(t)
   S.max_intensity = tonumber(setting("max_intensity", 0.6)) or 0.6
   S.swap = setting("swap_motors", false) and true or false
   S.stop_on_pause = setting("stop_on_pause", true) and true or false
-  S.show_panel = setting("show_panel", true) and true or false
+  S.show_panel = setting("status_outside_inventory", false) and true or false
   S.client:set_rate(tonumber(setting("update_rate", 10)) or 10)
   for _, effect in ipairs({ "shots", "explosions", "kicks", "damage", "heartbeat", "electric", "death" }) do
     local g = tonumber(setting("gain_" .. effect, 1)) or 1
