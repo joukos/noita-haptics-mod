@@ -33,6 +33,7 @@ function M.setup(profiles_module)
 end
 
 M.selected = nil
+M.hint_frames = 0
 
 local CELL_W = 18
 local id = 0
@@ -140,6 +141,8 @@ function M.draw(gui, ctx)
     if not connected[key] then away[#away + 1] = key end
   end
   if M.selected and not connected[M.selected] and not P.toys[M.selected] then M.selected = nil end
+  -- With only one toy there's nothing to choose: pick it.
+  if not M.selected and #ctx.toys + #away == 1 then M.selected = (ctx.toys[1] and ctx.toys[1].key) or away[1] end
 
   local rows = math.max(1, #ctx.toys) + #away
   local W = M.WIDTH
@@ -250,7 +253,10 @@ function M.draw(gui, ctx)
   -- footer
   local fy = y0 + H - 14
   rect(gui, x0 + 2, fy - 4, W - 4, 1, 0.24, 0.22, 0.2, 1)
-  if ctx.message then
+  if M.hint_frames > 0 then
+    M.hint_frames = M.hint_frames - 1
+    text(gui, x0 + 4, fy, "Pick a toy first: click its name on the left.", 0.94, 0.62, 0.35)
+  elseif ctx.message then
     text(gui, x0 + 4, fy, ctx.message, 0.47, 0.82, 0.47)
   elseif M.selected then
     text(gui, x0 + 4, fy, "Picked: " .. M.selected, 0.94, 0.78, 0.43)
@@ -259,13 +265,18 @@ function M.draw(gui, ctx)
   end
   local have = M.selected ~= nil
   local dim = have and 1 or 0.45
-  if button(gui, x0 + W - 180, fy, "[Copy code]", dim, dim, dim) and have and ctx.on_copy then ctx.on_copy(M.selected) end
+  -- A click with no toy picked says why nothing happened.
+  local function usable(clicked)
+    if clicked and not have then M.hint_frames = 180 end
+    return clicked and have
+  end
+  if usable(button(gui, x0 + W - 180, fy, "[Copy code]", dim, dim, dim)) and ctx.on_copy then ctx.on_copy(M.selected) end
   tooltip(gui, "Copy code", "Copies the picked toy's settings as a short code\nyou can paste anywhere to share.")
-  if button(gui, x0 + W - 116, fy, "[Paste code]", dim, dim, dim) and have and ctx.on_paste then
+  if usable(button(gui, x0 + W - 116, fy, "[Paste code]", dim, dim, dim)) and ctx.on_paste then
     if ctx.on_paste(M.selected) then changed = true end
   end
   tooltip(gui, "Paste code", "Gives the picked toy the settings from a code\non the clipboard.")
-  if button(gui, x0 + W - 48, fy, "[Reset]", dim, dim, dim) and have then
+  if usable(button(gui, x0 + W - 48, fy, "[Reset]", dim, dim, dim)) then
     P:reset(M.selected)
     changed = true
   end

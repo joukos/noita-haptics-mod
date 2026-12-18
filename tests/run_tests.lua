@@ -1132,6 +1132,11 @@ check(has_text("Not pasted"), "bad paste is reported")
 click("[Reset]", 1, "left", "button")
 pause_frame(1)
 check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "reset returns the toy to Mod Settings")
+click("Satisfyer Plug-ilicious 2", 1, "left", "button")  -- unpick
+clip_text = nil
+click("[Copy code]", 1, "left", "button")
+pause_frame(1)
+check(clip_text == nil and has_text("Pick a toy first"), "Copy with no toy picked says to pick one")
 
 -- 41. Per-toy Test buzzes only that toy
 local start = #server.sent
