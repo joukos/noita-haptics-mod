@@ -1,7 +1,7 @@
 -- Noita Haptics: turns what happens in Noita into vibration through Intiface.
 --
--- Status line: [Test] and [Stop] buttons in the bottom-right corner. With the
--- inventory open, [Toys] opens the per-toy settings panel (files/panel.lua).
+-- Status line in the bottom-right corner while the inventory is open, with
+-- [Toys] to open the per-toy settings panel (files/panel.lua).
 -- Keys:  Home = motor test (one long buzz on the "steady" motor, then two short
 --               buzzes on the "hits" motor)
 --        End  = panic: stop everything and mute until Home is pressed again
@@ -218,10 +218,8 @@ local function draw_panel(t)
   if S.muted then status = status .. ", muted" end
   if S.zap and S.zap > 0 then status = status .. string.format(", zap %d%%", S.zap * 100) end
   GuiText(gui, x, y, "Haptics: " .. status)
-  local test = GuiButton(gui, 7301, x + 125, y, "[Test]")
-  local stop = GuiButton(gui, 7302, x + 158, y, "[Stop]")
   if in_inventory then
-    if GuiButton(gui, 7303, x + 125, y - 11, S.panel_open and "[Hide toys]" or "[Toys]") then
+    if GuiButton(gui, 7303, x + 140, y, S.panel_open and "[Hide toys]" or "[Toys]") then
       S.panel_open = not S.panel_open
     end
   end
@@ -248,7 +246,7 @@ local function draw_panel(t)
     })
     if close then S.panel_open = false end
   end
-  return test and true or false, stop and true or false
+  return false, false
 end
 
 -- Game events -----------------------------------------------------------

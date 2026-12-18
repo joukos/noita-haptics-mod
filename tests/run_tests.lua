@@ -356,19 +356,22 @@ server.refuse = false
 frame(60 * 6)
 check(table.concat(prints, "\n", before_prints + 1):find("connected to Fake Intiface"), "connects once the server is back")
 
--- 11. Panel buttons and held-key fallback
-check(table.concat(gui_texts, " "):find("Haptics: 1 toy"), "panel shows the toy")
+-- 11. Status line, End / Home, and held-key fallback
+check(table.concat(gui_texts, " "):find("Haptics: 1 toy"), "status line shows the toy")
+local status_buttons = 0
+for _, w in ipairs(widgets) do if w.label == "[Test]" or w.label == "[Stop]" then status_buttons = status_buttons + 1 end end
+check(status_buttons == 0, "no separate Test / Stop buttons on the status line")
 mark = #server.sent
-gui_clicks[7302] = true
+keys_down[77] = true
 frame(2)
-check(table.concat(gui_texts, " "):find("muted"), "Stop button mutes")
+check(table.concat(gui_texts, " "):find("muted"), "End mutes")
 local panel_stop = false
 for k = mark + 1, #server.sent do if server.sent[k].name == "StopAllDevices" then panel_stop = true end end
-check(panel_stop, "Stop button sends StopAllDevices")
+check(panel_stop, "End sends StopAllDevices")
 mark = #server.sent
-gui_clicks[7301] = true
+keys_down[74] = true
 frame(60)
-check(#scalar_cmds_since(mark) > 0, "Test button runs the motor test")
+check(#scalar_cmds_since(mark) > 0, "Home unmutes and runs the motor test")
 frame(180)
 -- A game where InputIsKeyJustDown never fires but InputIsKeyDown works
 local held = {}

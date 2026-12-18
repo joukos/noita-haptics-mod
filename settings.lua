@@ -185,7 +185,7 @@ mod_settings = {
   {
     id = "status_outside_inventory",
     ui_name = "Status line outside the inventory",
-    ui_description = "Also show the connection status and Test / Stop buttons while playing. They always show, with [Toys], when the inventory is open.",
+    ui_description = "Also show the connection status while playing. It always shows, with [Toys], when the inventory is open.",
     value_default = false,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },

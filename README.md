@@ -1,4 +1,4 @@
-# Noita Haptics (milestone 4, build 4: per-toy settings)
+# Noita Haptics (milestone 4, build 5: per-toy settings)
 
 Connects Noita to a Buttplug.io device through Intiface Central.
 
@@ -71,9 +71,9 @@ in a later milestone.
 | Home | Motor test: one long buzz on the "steady effects" motor, then two short buzzes on the "hits" motor. Also unmutes after a panic stop. |
 | End  | Panic: stop everything and mute until Home is pressed. |
 
-If the keys do nothing, open the inventory: the **[Test]** and **[Stop]**
-buttons sit in the bottom-right corner, next to a status line that shows whether
-Intiface and the toy are connected, with **[Toys]** above them. To see them
+With the inventory open, a status line in the bottom-right corner shows whether
+Intiface and the toys are connected, with **[Toys]** next to it for the per-toy
+panel, where each toy has its own **[Test]** button. To see the status line
 while playing too, turn on **Status line outside the inventory** in the
 settings.
 
@@ -86,8 +86,8 @@ Every vibrating toy connected in Intiface Central plays along. A toy with one
 motor plays whichever of the steady and hits channels is stronger; a toy with
 three or more motors plays hits on one motor and steady on the rest.
 
-To set each toy separately, open the inventory and click **[Toys]**, just above
-the status line's [Test] button in the bottom-right corner. The panel has one row per toy and one
+To set each toy separately, open the inventory and click **[Toys]** at the end of
+the status line in the bottom-right corner. The panel has one row per toy and one
 column per kind of event (hover an icon for its name):
 
 - **Cells**: left click +10%, right click -10%. Shift+left click turns the
