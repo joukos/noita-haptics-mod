@@ -8,11 +8,6 @@ on:
 permissions:
   contents: write
 
-env:
-  # pollnet (MIT licensed) is bundled so players don't have to fetch it.
-  POLLNET_REPO: probable-basilisk/pollnet
-  POLLNET_TAG: v1.1.0
-
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -25,30 +20,11 @@ jobs:
       - name: Run offline tests
         run: luajit tests/run_tests.lua
 
-      - name: Fetch the 32-bit Windows pollnet.dll
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check the bundled pollnet.dll
         run: |
-          set -euo pipefail
-          mkdir -p /tmp/pollnet && cd /tmp/pollnet
-          names=$(gh release view "$POLLNET_TAG" -R "$POLLNET_REPO" --json assets --jq '.assets[].name')
-          echo "pollnet $POLLNET_TAG assets:"; echo "$names"
-          # Noita is a 32-bit Windows game (also under Proton): pick the
-          # 32-bit Windows build.
-          asset=$(echo "$names" | grep -iE 'win|windows' | grep -iE 'x86|i686|32' | grep -viE '64' | head -n1 || true)
-          if [ -z "$asset" ]; then echo "No 32-bit Windows asset found in the list above"; exit 1; fi
-          echo "Using $asset"
-          gh release download "$POLLNET_TAG" -R "$POLLNET_REPO" -p "$asset"
-          case "$asset" in
-            *.zip) unzip -q "$asset" -d unpacked ;;
-            *.dll) mkdir -p unpacked && cp "$asset" unpacked/pollnet.dll ;;
-            *) mkdir -p unpacked && tar -xf "$asset" -C unpacked ;;
-          esac
-          dll=$(find unpacked -iname 'pollnet.dll' | head -n1)
-          if [ -z "$dll" ]; then echo "pollnet.dll not found in $asset"; exit 1; fi
-          cp "$dll" /tmp/pollnet/pollnet.dll
-          sha256sum /tmp/pollnet/pollnet.dll
-          gh api "repos/$POLLNET_REPO/contents/LICENSE?ref=$POLLNET_TAG" --jq .content | base64 -d > /tmp/pollnet/LICENSE
+          # bin/pollnet.dll is pollnet v1.1.0, 32-bit Windows build (Noita is a
+          # 32-bit Windows game, also under Proton). Fail if it changed by accident.
+          echo "60057c66cc015eb8a5588dfa895ed2fb946447bafaf6a377fbfcae9e1b189769  bin/pollnet.dll" | sha256sum -c -
 
       - name: Build the mod zip
         run: |
@@ -56,9 +32,7 @@ jobs:
           out=noita_haptics
           mkdir -p "build/$out"
           cp -r mod.xml init.lua settings.lua README.md files bin "build/$out/"
-          cp /tmp/pollnet/pollnet.dll "build/$out/bin/pollnet.dll"
-          cp /tmp/pollnet/LICENSE "build/$out/bin/pollnet_LICENSE.txt"
-          [ -f LICENSE ] && cp LICENSE "build/$out/"
+          cp LICENSE "build/$out/"
           rm -f "build/$out/bin/.keep"
           (cd build && zip -qr "../noita_haptics-${GITHUB_REF_NAME}.zip" "$out")
           unzip -l "noita_haptics-${GITHUB_REF_NAME}.zip"
