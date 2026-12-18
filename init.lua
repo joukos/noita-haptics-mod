@@ -448,6 +448,14 @@ local function read_game_events(t)
       if ev.power > own_power then own_power = ev.power end
     end
   end
+  S.engine:set_black_hole(S.watch.black_hole)
+  if S.debug then
+    local on = S.watch.black_hole > 0
+    if on ~= (S.black_hole_on or false) then
+      debug_log(on and "black hole on screen (%.2f)" or "black hole gone", S.watch.black_hole)
+    end
+    S.black_hole_on = on
+  end
   -- Backup for shots the shot hook did not report (seen as new projectiles
   -- from Minä on screen). Skipped when the hook just reported a shot.
   if own_count > 0 and fired == false then own_count = 0 end

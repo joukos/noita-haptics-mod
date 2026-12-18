@@ -13,6 +13,7 @@ Engine.__index = Engine
 
 local zap_level -- defined below
 local liquid_wave -- defined below
+local black_hole_grind -- defined below
 
 function M.new()
   return setmetatable({
@@ -114,6 +115,15 @@ function Engine:mix(now, gains, only, toy)
       if b > out.impulse then out.impulse = b end
     end
   end
+  if (self.black_hole or 0) > 0 then
+    local g = gain_of(gains, "quakes")
+    if g > 0 then
+      local a, b = black_hole_grind(self.black_hole, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
   local zap = math.min(1, gain_of(gains, "electric") * zap_level(self.zap_share, now))
   if zap > out.ambient then out.ambient = zap end
   if self.zap_share and self.zap_share > 0.8 and zap * 0.5 > out.impulse then
@@ -135,6 +145,7 @@ function Engine:clear()
   self.next_beat = nil
   self.zap_share = nil
   self.liquid = nil
+  self.black_hole = 0
 end
 
 -- Wand shot(s) this frame. power 0..1, count = projectiles fired.
@@ -297,6 +308,27 @@ function Engine:shot_shake(now, shake, distance)
   local strength = math.min(1, shake / 20) / (1 + (distance / 200) ^ 2)
   if strength < 0.05 then return end
   self:pulse(now, "impulse", 0.2 + 0.5 * strength, 0.01, 0.04, 0.15, nil, "explosions")
+end
+
+-- A black hole on screen, 0..1 (0 = none). Played while it lasts as a
+-- grinding churn: a slow surge on the steady motor (about 4 a second) and
+-- uneven crunches on the hits motor, at most 7 a second, so it stays a low
+-- growl rather than a whine.
+function Engine:set_black_hole(level)
+  self.black_hole = level or 0
+end
+
+black_hole_grind = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local phase = (now * 4) % 1
+  local surge = phase < 0.5 and phase * 2 or (1 - phase) * 2   -- triangle 0..1
+  local a = level * (0.5 + 0.3 * surge)
+  -- a fixed pseudo-random value per 1/7 s step: some steps bite, some don't
+  local step = math.floor(now * 7)
+  local r = (math.sin(step * 12.9898) * 43758.5453) % 1
+  local bite = r > 0.35 and (0.45 + 0.55 * r) or 0.12
+  local b = level * 0.6 * bite
+  return a, b
 end
 
 -- Electrocution build-up, 0..1 from the held wand's charge (nil = none).

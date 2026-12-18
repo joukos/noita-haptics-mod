@@ -1371,6 +1371,7 @@ world.held = 0
 GameGetFrameNum = nil
 frame(10)
 
+do
 -- 51. Windows clipboard path, against a fake user32/kernel32
 local function fake_windows(opts)
   local clipboard, open, owner = {}, false, nil
@@ -1438,7 +1439,9 @@ W = fake_windows({busy = true})
 cb, with = load_clipboard(W, nil)
 ok, err = with(function() return cb.set("NH1-XYZ") end)
 check(not ok and cb.last_report:find("open failed"), "busy clipboard is reported")
+end
 
+do
 -- 52. Telekinetic Kick: a swell on grab, a whoosh on throw
 world.tk_body, world.tk_extent, world.kick_frame = 0, 30, -100
 local tk_frame = 1000
@@ -1507,6 +1510,60 @@ world.children[1] = base_children
 ComponentGetValue = base_old_get
 GameGetFrameNum = nil
 frame(10)
+end
+
+-- 53. Black holes: a grinding churn while one is on screen
+do
+local base_first4 = EntityGetFirstComponentIncludingDisabled
+EntityGetFirstComponentIncludingDisabled = function(e, t)
+  if t == "BlackHoleComponent" and (world.holes or {})[e] then return 730000 + e end
+  return base_first4(e, t)
+end
+local base_get4 = ComponentGetValue2
+ComponentGetValue2 = function(c, field)
+  if c > 730000 and c < 740000 and field == "radius" then return world.holes[c - 730000] end
+  return base_get4(c, field)
+end
+local hole_id = 730
+local function hole_levels(x, radius, frames)
+  hole_id = hole_id + 1   -- the game never reuses an entity id
+  world.holes = { [hole_id] = radius }
+  local start = #server.sent
+  place(hole_id, x, 0, { projectile_player = true })
+  frame(frames or 90)
+  local a, b, lows, highs = 0, 0, 0, 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 0 then a = math.max(a, sc.Scalar) end
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then
+        b = math.max(b, sc.Scalar)
+        if sc.Scalar < 0.15 then lows = lows + 1 elseif sc.Scalar > 0.25 then highs = highs + 1 end
+      end
+    end
+  end
+  world.entities[hole_id].alive = false
+  frame(60)
+  return a, b, lows, highs
+end
+local near_a, near_b, lows, highs = hole_levels(40, 16)
+check(near_a >= 0.35, "a black hole nearby churns the steady motor (" .. near_a .. ")")
+check(near_b > 0.25 and lows > 0 and highs > 0, "with uneven crunches on the hits motor (" .. near_b .. ", " .. lows .. " low, " .. highs .. " high)")
+local far_a = hole_levels(300, 16)
+check(far_a > 0 and far_a < near_a, "fainter farther away (" .. far_a .. ")")
+local big_a = hole_levels(40, 64)
+check(big_a > near_a, "a bigger black hole grinds harder (" .. big_a .. " vs " .. near_a .. ")")
+local after = device_peaks(30)
+check(after[4][0] == 0 and after[4][1] == 0, "quiet once it's gone")
+settings["noita_haptics.gain_quakes"] = 0
+clock = clock + 1.1
+frame(2)
+local off_a = hole_levels(40, 16)
+check(off_a == 0, "follows the Earthquakes slider (" .. off_a .. ")")
+settings["noita_haptics.gain_quakes"] = nil
+clock = clock + 1.1
+frame(2)
+EntityGetFirstComponentIncludingDisabled, ComponentGetValue2 = base_first4, base_get4
+end
 
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))

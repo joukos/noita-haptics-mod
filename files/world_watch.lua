@@ -8,6 +8,8 @@
 --  * Shots by others: new on-screen projectiles with camera_shake_when_shot.
 --  * The Earthquake spell: its ground-crumbling effect entity appearing on
 --    screen (it has no screen-shake value in the game data).
+--  * Black holes: anything with a BlackHoleComponent (the Black Hole spells,
+--    yours or not) while it's on screen, sized by its radius and distance.
 --  * Electrocution build-up: the held wand's ElectricChargeComponent
 --    charge / charge_time_frames (the Electric Charge spell in water).
 --
@@ -28,6 +30,8 @@ M.QUAKE_FILES = {
 function M.new()
   return setmetatable({
     known = {},        -- entity id -> info table, or false if not interesting
+    holes = {},        -- entity id -> info for black holes
+    black_hole = 0,    -- strongest black hole on screen, 0..1
     tracked = {},      -- entity id -> info for explosives being watched
     next_prop_scan = 0,
     first_scan = true,
@@ -46,9 +50,12 @@ end
 
 -- Look at an entity once and remember what it is.
 local function inspect(id, player)
+  local hole = EntityGetFirstComponentIncludingDisabled(id, "BlackHoleComponent")
+  local hole_radius = hole and (tonumber(get2(hole, "radius")) or 16) or nil
   local proj = EntityGetFirstComponentIncludingDisabled(id, "ProjectileComponent")
+  if not proj and hole_radius then return { kind = "black_hole", black_hole = hole_radius } end
   if proj then
-    local info = { kind = "projectile" }
+    local info = { kind = "projectile", black_hole = hole_radius }
     if get2(proj, "on_death_explode") then
       info.shake = tonumber(get_obj2(proj, "config_explosion", "camera_shake")) or 0
       info.radius = tonumber(get_obj2(proj, "config_explosion", "explosion_radius")) or 0
@@ -97,6 +104,7 @@ end
 --   { type = "shot_shake", shake = n, distance = px }
 --   { type = "own_shot", power = 0..1 }   a new projectile fired by Minä
 --   { type = "quake", distance = px }      the Earthquake spell took effect
+-- and keeps self.black_hole (0..1) up to date.
 function Watch:update(now, player)
   local events = {}
   local bx, by, bw, bh = GameGetCameraBounds()
@@ -127,6 +135,7 @@ function Watch:update(now, player)
     if info and (info.shake or 0) > 0 and not self.tracked[id] then
       self.tracked[id] = info
     end
+    if info and info.black_hole then self.holes[id] = info end
   end
 
   -- Projectiles every call; everything else (explosive props) less often.
@@ -163,6 +172,23 @@ function Watch:update(now, player)
           distance = math.sqrt((info.x - px) ^ 2 + (info.y - py) ^ 2),
         }
       end
+    end
+  end
+
+  -- Black holes: the strongest one on screen. Size from its radius (16 for
+  -- the Black Hole spell, more for the bigger ones), fading with distance.
+  self.black_hole = 0
+  for id, info in pairs(self.holes) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      if on_screen(x, y, bx, by, bw, bh) then
+        local size = math.max(0.3, math.min(1, 0.3 + info.black_hole / 80))
+        local d = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+        local level = size / (1 + (d / 180) ^ 2)
+        if level > self.black_hole then self.black_hole = level end
+      end
+    else
+      self.holes[id] = nil
     end
   end
 

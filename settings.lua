@@ -65,7 +65,7 @@ mod_settings = {
   {
     id = "gain_quakes",
     ui_name = "Earthquakes and big events",
-    ui_description = "A tremor rocking between the motors for the game's own long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, and the Earthquake spell. Sized by the game's shake strength and distance. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
+    ui_description = "A tremor rocking between the motors for the game's own long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, and the Earthquake spell. Sized by the game's shake strength and distance. Also a grinding churn while a black hole is on screen. 0% turns it off. Default for every toy; change it per toy in the [Toys] panel (open the inventory).",
     value_default = 1,
     value_min = 0,
     value_max = 2,
