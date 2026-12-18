@@ -1,6 +1,5 @@
 -- Watches inventory and UI actions and reports them as events:
 --   "open" / "close"   inventory opened or closed
---   "grab" / "drop"    left mouse pressed / released while the inventory is open
 --   "move"             an item or spell changed slot, wand or inventory
 --   "switch"           the held item changed (outside the inventory)
 -- Runs in init.lua's state, also while the inventory pauses the game.
@@ -62,10 +61,10 @@ function Watch:update(player)
     self.signature = open and inventory_signature(player) or nil
   end
 
-  local pressed, released = mouse_edges(self)
+  -- Plain mouse clicks are not reported: a click on empty space or on the
+  -- mod's own panel is not an inventory action. Moves are seen below.
+  mouse_edges(self)
   if open then
-    if pressed then events[#events + 1] = "grab" end
-    if released then events[#events + 1] = "drop" end
     local sig = inventory_signature(player)
     if self.signature and sig ~= self.signature then events[#events + 1] = "move" end
     self.signature = sig

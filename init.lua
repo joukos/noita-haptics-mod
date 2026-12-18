@@ -1,6 +1,7 @@
--- Noita Haptics: milestone 1 (connect to Intiface, motor test, panic stop).
+-- Noita Haptics: turns what happens in Noita into vibration through Intiface.
 --
--- Panel: [Test] and [Stop] buttons in the bottom-right corner.
+-- Status line in the bottom-right corner while the inventory is open, with
+-- [Toys] to open the per-toy settings panel (files/panel.lua).
 -- Keys:  Home = motor test (one long buzz on the "steady" motor, then two short
 --               buzzes on the "hits" motor)
 --        End  = panic: stop everything and mute until Home is pressed again
@@ -12,6 +13,16 @@ local function setting(name, default)
   local v = ModSettingGet(MOD_ID .. "." .. name)
   if v == nil then return default end
   return v
+end
+
+-- Scripted screen shakes (earthquakes, rains, bosses): hook the game's scripts
+-- now, because their files can only be changed while mods load.
+do
+  local ok, hook = pcall(dofile_once, MOD_PATH .. "files/shake_hook.lua")
+  if ok and type(hook) == "table" then
+    local done, n = pcall(hook.install)
+    if done then print("Haptics: screen-shake hook in " .. tostring(n) .. " game scripts") end
+  end
 end
 
 -- Key codes (SDL scancodes). Prefer the game's own names when available.
@@ -29,7 +40,7 @@ local haptics_state = {
   max_intensity = 0.6,
   swap = false,
   stop_on_pause = true,
-  show_panel = true,
+  show_panel = false,
   gains = {},
   rise = 0,
   fall = 0,
@@ -37,6 +48,9 @@ local haptics_state = {
   combine = false,
   hp_share = 1,
   hp_checked = -1,
+  defaults = {},       -- per-toy values from the Mod Settings
+  smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
+  panel_open = false,
 }
 local S = haptics_state
 local smoother = nil
@@ -63,10 +77,15 @@ local function setup()
   local buttplug = dofile_once(MOD_PATH .. "files/buttplug.lua")
   local haptics = dofile_once(MOD_PATH .. "files/haptics.lua")
   smoother = dofile_once(MOD_PATH .. "files/smoother.lua")
-  S.smooth_steady, S.smooth_hits = smoother.new(), smoother.new()
+  S.profiles_mod = dofile_once(MOD_PATH .. "files/profiles.lua")
+  S.profiles = S.profiles_mod.new(setting("toys", nil))
+  S.panel = dofile_once(MOD_PATH .. "files/panel.lua")
+  S.panel.setup(S.profiles_mod)
+  S.clipboard = dofile_once(MOD_PATH .. "files/clipboard.lua")
   S.ui_watch = dofile_once(MOD_PATH .. "files/ui_watch.lua").new()
   S.world_watch = dofile_once(MOD_PATH .. "files/world_watch.lua")
   S.watch = S.world_watch.new()
+  S.body = dofile_once(MOD_PATH .. "files/body_watch.lua").new()
 
   local ok, net = pcall(pollnet_ffi.load, MOD_PATH .. "bin/pollnet.dll")
   if not ok then
@@ -76,6 +95,7 @@ local function setup()
   end
   print("Haptics: pollnet " .. net.version .. (net.pinned and " (pinned)" or " (not pinned)"))
 
+  S.haptics = haptics
   S.engine = haptics.new()
   S.client = buttplug.new({
     json = json,
@@ -92,9 +112,9 @@ local function read_settings(t)
   S.max_intensity = tonumber(setting("max_intensity", 0.6)) or 0.6
   S.swap = setting("swap_motors", false) and true or false
   S.stop_on_pause = setting("stop_on_pause", true) and true or false
-  S.show_panel = setting("show_panel", true) and true or false
+  S.show_panel = setting("status_outside_inventory", false) and true or false
   S.client:set_rate(tonumber(setting("update_rate", 10)) or 10)
-  for _, effect in ipairs({ "shots", "explosions", "kicks", "damage", "heartbeat", "electric", "death" }) do
+  for _, effect in ipairs({ "shots", "explosions", "quakes", "kicks", "landing", "liquids", "damage", "heartbeat", "electric", "death" }) do
     local g = tonumber(setting("gain_" .. effect, 1)) or 1
     S.gains[effect] = g
     S.engine:set_gain(effect, g)
@@ -107,7 +127,58 @@ local function read_settings(t)
   S.after_death = setting("after_death", false) and true or false
   S.debug = setting("debug_log", false) and true or false
   local ui_on = setting("ui_feedback", false) and true or false
-  S.engine:set_gain("ui", ui_on and (tonumber(setting("ui_intensity", 0.3)) or 0.3) or 0)
+  local ui_level = ui_on and (tonumber(setting("ui_intensity", 0.3)) or 0.3) or 0
+  S.engine:set_gain("ui", ui_level)
+  -- What every toy uses unless changed for it in the panel.
+  local d = {}
+  for effect, g in pairs(S.gains) do d[effect] = g end
+  d.ui, d.idle, d.all, d.hits = ui_level, S.idle, 1, S.swap and 1 or 2
+  S.defaults = d
+end
+
+local function save_profiles()
+  if ModSettingSet then ModSettingSet(MOD_ID .. ".toys", S.profiles:serialize()) end
+end
+
+local function panel_message(text)
+  S.panel_msg, S.panel_msg_until = text, now() + 5
+end
+
+local function copy_code(key)
+  local code = S.profiles_mod.encode(S.profiles:resolve(key, S.defaults))
+  print("Haptics: share code for " .. key .. ": " .. code)
+  -- Also saved to a file next to the mod, in case the clipboard fails.
+  pcall(function()
+    local f = io.open(MOD_PATH .. "share_code.txt", "w")
+    if f then f:write(key, ": ", code, "\n") f:close() end
+  end)
+  local ok, err = S.clipboard.set(code)
+  print("Haptics: clipboard: " .. tostring(S.clipboard.last_report))
+  if ok then
+    panel_message("Copied " .. code)
+  else
+    print("Haptics: copy to clipboard failed: " .. tostring(err))
+    panel_message(code .. " (clipboard failed, see logger.txt)")
+    GamePrint("Haptics: clipboard failed: " .. tostring(err))
+  end
+  S.panel_msg_until = now() + 15
+  GamePrint("Haptics: " .. key .. " settings: " .. code)
+end
+
+local function paste_code(key)
+  local text, err = S.clipboard.get()
+  if not text then
+    panel_message("Can't read the clipboard: " .. tostring(err))
+    return false
+  end
+  local values, why = S.profiles_mod.decode(text)
+  if not values then
+    panel_message("Not pasted: " .. why)
+    return false
+  end
+  S.profiles:apply(key, values)
+  panel_message("Pasted settings into " .. key)
+  return true
 end
 
 local function panic()
@@ -130,12 +201,30 @@ local function key_pressed(code)
   return just or edge
 end
 
+local function shift_down()
+  if not InputIsKeyDown then return false end
+  return (InputIsKeyDown(225) or InputIsKeyDown(229)) and true or false
+end
+
 -- Small on-screen panel with Test and Stop buttons and a status line.
--- Only drawn while the world updates (not in menus).
+-- Drawn while the world updates and while the inventory is open (not in the
+-- pause menu). With the inventory open it also offers [Toys].
 local gui = nil
 local in_world_update = false
-local function draw_panel()
-  if not in_world_update or not S.show_panel or not GuiCreate then return false, false end
+local function inventory_open()
+  if GameIsInventoryOpen then return GameIsInventoryOpen() and true or false end
+  return S.paused and S.inventory_pause
+end
+
+local function draw_panel(t)
+  -- The inventory may or may not pause the game; ask the game directly.
+  local in_inventory = inventory_open()
+  if not (in_world_update or in_inventory) or not GuiCreate then
+    S.panel_open = false
+    return false, false
+  end
+  if not in_inventory then S.panel_open = false end
+  if not S.show_panel and not in_inventory then return false, false end
   if not gui then gui = GuiCreate() end
   GuiStartFrame(gui)
   local w, h = GuiGetScreenDimensions(gui)
@@ -150,9 +239,35 @@ local function draw_panel()
   if S.muted then status = status .. ", muted" end
   if S.zap and S.zap > 0 then status = status .. string.format(", zap %d%%", S.zap * 100) end
   GuiText(gui, x, y, "Haptics: " .. status)
-  local test = GuiButton(gui, 7301, x + 125, y, "[Test]")
-  local stop = GuiButton(gui, 7302, x + 158, y, "[Stop]")
-  return test and true or false, stop and true or false
+  if in_inventory then
+    if GuiButton(gui, 7303, x + 140, y, S.panel_open and "[Hide toys]" or "[Toys]") then
+      S.panel_open = not S.panel_open
+    end
+  end
+  if S.panel_open then
+    local toys = {}
+    for _, dev in ipairs(S.client:toys()) do
+      toys[#toys + 1] = { key = dev.key, motors = #dev.vibrators, live = S.client:sent_levels(dev) }
+    end
+    if S.panel_msg and t > (S.panel_msg_until or 0) then S.panel_msg = nil end
+    local close = S.panel.draw(gui, {
+      toys = toys,
+      profiles = S.profiles,
+      defaults = S.defaults,
+      status = S.client:is_ready() and ("Intiface: " .. #toys .. " toy" .. (#toys == 1 and "" or "s")) or "Intiface: not connected",
+      shift = shift_down(),
+      message = S.panel_msg,
+      on_test = function(key)
+        S.muted = false
+        S.engine:motor_test(t, key)
+      end,
+      on_copy = copy_code,
+      on_paste = paste_code,
+      on_changed = save_profiles,
+    })
+    if close then S.panel_open = false end
+  end
+  return false, false
 end
 
 -- Game events -----------------------------------------------------------
@@ -187,14 +302,51 @@ local function take_global(name)
   return v
 end
 
+-- Did the held wand just fire? Its AbilityComponent notes the frame each
+-- cast starts (mCastDelayStartFrame). Perks and other effects also shoot
+-- "player" projectiles (Levitation Trail every few frames while flying); only
+-- shots within a few frames of a real cast count as wand shots.
+-- Returns true/false, or nil when it can't tell (no wand info: don't filter).
+local CAST_WINDOW_FRAMES = 6
+local function wand_just_fired(player)
+  if not (player and GameGetFrameNum) then return nil end
+  local inv = EntityGetFirstComponentIncludingDisabled(player, "Inventory2Component")
+  if not inv then return nil end
+  local ok, item = pcall(ComponentGetValue2, inv, "mActiveItem")
+  if not ok or not item or item == 0 then return nil end
+  local ab = EntityGetFirstComponentIncludingDisabled(item, "AbilityComponent")
+  if not ab then return nil end
+  local function field(name)
+    local ok2, v = pcall(ComponentGetValue2, ab, name)
+    return ok2 and tonumber(v) or nil
+  end
+  local cast = field("mCastDelayStartFrame")
+  if not cast then return nil end
+  local now_frame = GameGetFrameNum()
+  -- Belt and braces: the wand's next usable frames also move when it fires.
+  local sig = tostring(item) .. ":" .. tostring(field("mNextFrameUsable")) .. ":" .. tostring(field("mReloadNextFrameUsable"))
+  if sig ~= S.wand_sig then
+    S.wand_sig = sig
+    S.wand_changed_frame = now_frame
+  end
+  return now_frame - cast <= CAST_WINDOW_FRAMES
+      or now_frame - (S.wand_changed_frame or -1000) <= CAST_WINDOW_FRAMES
+end
+
 local function read_game_events(t)
   local shots = take_global("noita_haptics_shot_count")
   local shot_power = take_global("noita_haptics_shot_power")
   local hit = take_global("noita_haptics_hit")
   local explosive = take_global("noita_haptics_hit_explosion") > 0
   local kick = take_global("noita_haptics_kick")
+  local quake = take_global("noita_haptics_quake")
 
   if S.muted then return end
+  local fired = wand_just_fired(player_entity())
+  if shots > 0 and fired == false then
+    debug_log("shot x%d ignored: the wand didn't fire (a perk or effect shot it)", shots)
+    shots = 0
+  end
   if shots > 0 then
     S.engine:shot(t, shot_power, shots)
     S.last_hook_shot = t
@@ -203,6 +355,12 @@ local function read_game_events(t)
   if hit > 0 then
     S.engine:hit(t, hit, explosive)
     debug_log("hit %.0f%% of max hp%s", hit * 100, explosive and " (explosion)" or "")
+  end
+  if quake > 0 then
+    -- the game's scripted shakes: 40 = Holy Mountain collapse, 150 = its
+    -- full temple quake, 15 = meteor rain (already lessened by distance)
+    S.engine:quake(t, math.min(1, quake / 100))
+    debug_log("scripted screen shake, strength %.1f", quake)
   end
   if kick > 0 then
     S.engine:kick(t, kick)
@@ -227,11 +385,31 @@ local function read_game_events(t)
     S.kick_hook_checked = t
     ensure_kick_hook(player)
   end
+  for _, ev in ipairs(S.body:update(player)) do
+    if ev.type == "land" then
+      S.engine:land(t, ev.fall, ev.speed, ev.in_liquid)
+      debug_log("landed after %d px at %d px/s%s", ev.fall, ev.speed, ev.in_liquid and " (in liquid)" or "")
+    elseif ev.type == "splash" then
+      S.engine:splash(t, ev.speed)
+      debug_log("splash into %s at %d px/s", tostring(ev.material), ev.speed)
+    end
+  end
+  S.engine:set_liquid(S.body.liquid)
+  if S.debug and S.body.liquid then
+    local l = S.body.liquid
+    local desc = string.format("%s %.0f%%%s", tostring(l.material), l.depth * 100, l.submerged and " under" or "")
+    if desc ~= S.last_liquid_desc then debug_log("in liquid: %s", desc) end
+    S.last_liquid_desc = desc
+  end
   local own_count, own_power = 0, 0
   for _, ev in ipairs(S.watch:update(t, player)) do
     if ev.type == "explosion" then
       S.engine:explosion(t, ev.shake, ev.radius, ev.distance)
       debug_log("explosion shake %.1f radius %d at %d px", ev.shake, ev.radius or 0, ev.distance)
+    elseif ev.type == "quake" then
+      -- the Earthquake spell: sized like an oil barrel blast at that distance
+      S.engine:quake(t, S.haptics.shake_strength(30, ev.distance, 300))
+      debug_log("earthquake spell at %d px", ev.distance)
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)
@@ -242,11 +420,26 @@ local function read_game_events(t)
   end
   -- Backup for shots the shot hook did not report (seen as new projectiles
   -- from Minä on screen). Skipped when the hook just reported a shot.
+  if own_count > 0 and fired == false then own_count = 0 end
   if own_count > 0 and t - (S.last_hook_shot or -1) > 0.2 then
     S.engine:shot(t, own_power, own_count)
     debug_log("shot x%d power %.2f (seen on screen, hook was silent)", own_count, own_power)
   end
-  S.zap = ((S.gains.electric or 1) > 0) and S.world_watch.electric_charge(player) or nil
+  local charge = S.world_watch.electric_charge(player)
+  -- The zap: the charge counter jumps back down from (nearly) full while the
+  -- wand is still held. Also a jolt when it first reaches full, in case the
+  -- game holds it there while discharging; never two jolts within 0.5 s.
+  local before = S.zap
+  if charge and before then
+    local reset = before >= 0.8 and before - charge >= 0.5
+    local full = charge >= 0.99 and before < 0.99
+    if (reset or full) and t - (S.last_zap or -1) >= 0.5 then
+      S.last_zap = t
+      S.engine:zap(t)
+      debug_log("electric zap (charge %.0f%% -> %.0f%%)", before * 100, charge * 100)
+    end
+  end
+  S.zap = charge
   S.engine:set_electric_charge(S.zap)
 end
 
@@ -257,7 +450,7 @@ local function tick()
   local t = now()
   read_settings(t)
 
-  local want_test, want_panic = draw_panel()
+  local want_test, want_panic = draw_panel(t)
   if key_pressed(KEY_PANIC) then want_panic = true end
   if key_pressed(KEY_TEST) then want_test = true end
 
@@ -290,29 +483,40 @@ local function tick()
     silent = false
     paused_filter = { death = true }
   end
-  local levels = S.engine:levels(t, paused_filter)
-  local steady, hits = levels.ambient, levels.impulse
-  if in_world_update and not S.paused and S.idle > steady then steady = S.idle end
-  if S.combine then
-    local both = math.max(steady, hits)
-    steady, hits = both, both
-  end
-
-  -- Smoothing: glide up over `rise` seconds, fade down over `fall` seconds.
   local dt = t - (S.last_tick or t)
   S.last_tick = t
-  if silent then
-    -- muting and pausing are immediate, never smoothed
-    S.smooth_steady.value, S.smooth_hits.value = 0, 0
-  end
-  steady = smoother.step(S.smooth_steady, silent and 0 or steady, dt, S.rise, S.fall)
-  hits = smoother.step(S.smooth_hits, silent and 0 or hits, dt, S.rise, S.fall)
+  S.engine:prune(t)
+  local idle_allowed = in_world_update and not S.paused
+  -- Every toy mixes the same events with its own settings.
+  for _, dev in ipairs(S.client:toys()) do
+    local p = S.profiles:resolve(dev.key, S.defaults)
+    local levels = S.engine:mix(t, p, paused_filter, dev.key)
+    local steady, hits = levels.ambient, levels.impulse
+    if idle_allowed and (p.idle or 0) > steady then steady = p.idle end
+    if S.combine then
+      local both = math.max(steady, hits)
+      steady, hits = both, both
+    end
 
-  local cap = silent and 0 or S.max_intensity
-  steady, hits = steady * cap, hits * cap
-  if S.swap then steady, hits = hits, steady end
-  S.client:set_level(1, steady)
-  S.client:set_level(2, hits)
+    -- Smoothing: glide up over `rise` seconds, fade down over `fall` seconds.
+    local sm = S.smooth[dev.key]
+    if not sm then
+      sm = { steady = smoother.new(), hits = smoother.new() }
+      S.smooth[dev.key] = sm
+    end
+    if silent then
+      -- muting and pausing are immediate, never smoothed
+      sm.steady.value, sm.hits.value = 0, 0
+    end
+    steady = smoother.step(sm.steady, silent and 0 or steady, dt, S.rise, S.fall)
+    hits = smoother.step(sm.hits, silent and 0 or hits, dt, S.rise, S.fall)
+
+    local cap = silent and 0 or S.max_intensity * (p.all or 1)
+    steady, hits = steady * cap, hits * cap
+    if p.hits == 1 then steady, hits = hits, steady end
+    S.client:set_device_level(dev.index, 1, steady)
+    S.client:set_device_level(dev.index, 2, hits)
+  end
 
   S.client:update(t)
 end

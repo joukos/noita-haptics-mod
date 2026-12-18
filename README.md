@@ -1,133 +1,207 @@
-# Noita Haptics (milestone 3, build 9)
+<p align="center"><img src="assets/logo.png" width="160" alt="Ylialkemisti holding two wands, blushing"></p>
 
-Connects Noita to a Buttplug.io device through Intiface Central.
+# Noita Haptics
 
-What you feel so far. Wherever the game has its own number for something,
-the mod uses it.
+A Noita mod for [Buttplug.io](https://buttplug.io/): your toys react to what
+happens in the game. Wand shots tick, explosions roll through the toy, the
+ground shakes when the Holy Mountain collapses, water laps around you, and
+dying fades out in a slow, somber wave.
 
-- **Wand shots**: a short tick on the "hits" motor. Stronger for spells the game
-  gives more damage, a bigger explosion, or more recoil shake
-  (`camera_shake_when_shot`), and for multicasts. If the game's shot callback
-  stays silent for a spell, the mod still catches the shot by spotting Minä's
-  new projectiles on screen.
-- **Explosions on screen**: anything that explodes in view, yours or not.
-  Strength comes from the game's own screen-shake value for that explosion
-  (`config_explosion.camera_shake`: fireball 7.5, grenade 10, rocket 20, oil
-  barrel 40, nuke 60), weaker the further it is from Minä. It moves through
-  the toy: lands on the hits motor, then rolls to the steady motor, faster for
-  close blasts. Rockets and bigger leave a rumble that rocks back and forth
-  between the motors and dies out.
-- **Screen-shaking enemy shots**: an enemy firing something that shakes the
-  screen (rockets and the like) gives a light kick.
-- **Kicks**: a medium punch on the "hits" motor when Minä's kick connects,
-  a little stronger on creatures than on items, props, rocks and debris.
-  Kicking air or plain ground does nothing.
-- **Damage taken**: a spike sized by how much of your max health the hit took.
-  Big hits (10% or more) and explosions also use the "steady" motor.
-- **Electrocution build-up**: holding a wand with Electric Charge in liquid.
-  The buzz follows the game's own charge counter (`ElectricChargeComponent`
-  charge vs. `charge_time_frames`) and flickers faster as the zap gets close.
-  The status panel shows it as "zap 60%".
-- **Death**: a slow, somber wave over about five seconds: a soft swell sinks
-  through both motors, then quieter and slower echoes bounce between them.
-- **UI and inventory clicks** (off by default): short clicks on the "hits"
-  motor when you open or close the inventory, grab or drop an item, move a
-  spell or item to another slot, or switch wands. They come through even while
-  the inventory pauses the game; everything else stays quiet then.
-- **Low health**: a heartbeat on the "steady" motor below 25% health, faster
-  and stronger as health drops.
+It talks to [Intiface Central](https://intiface.com/central/), so it works with
+any vibrating toy Intiface supports, and with several toys at once, each with
+its own settings. It runs on Windows and on Linux through Proton.
 
-Each one has its own strength slider in the mod settings. The material under Minä comes
-in a later milestone.
+> **Beta.** Tested on Windows with a Satisfyer Plug-ilicious 2. Linux
+> through Proton and other toys should work but haven't been tried yet.
+> Reports are very welcome: see [Reporting problems](#reporting-problems).
 
-## What you need
+Wherever the game has its own number for something (how hard an explosion
+shakes the screen, how charged your wand is, how far you fell), the mod uses
+that number, so what you feel matches what you see.
 
-- Noita (Steam, Windows or Linux through Proton)
-- Intiface Central, with the toy paired and its server started
-  (Linux: Flathub `com.nonpolynomial.intiface_central` or AUR `intiface-central`)
-- `pollnet.dll`, **32-bit Windows build**, version 1.x, from
-  https://github.com/probable-basilisk/pollnet/releases (latest is v1.1.0).
-  Use the 32-bit Windows DLL on Linux too: Noita runs as a Windows game under Proton.
+## Quick start
 
-## Install
-
-1. Copy this `noita_haptics` folder into Noita's `mods` folder, so you have
+1. **Get the files.** Download the zip from the latest release and unpack the
+   `noita_haptics` folder into Noita's `mods` folder, so you have
    `.../Noita/mods/noita_haptics/mod.xml`.
-   - Steam on Linux: `~/.local/share/Steam/steamapps/common/Noita/mods/`
    - Steam on Windows: `C:\Program Files (x86)\Steam\steamapps\common\Noita\mods\`
-2. Put `pollnet.dll` in `mods/noita_haptics/bin/`.
-3. In Intiface Central: connect the toy, then press **Start Server**
-   (default address `ws://127.0.0.1:12345`).
-4. Start Noita. Under **Mods**, set **Unsafe mods** to **Allowed**, enable
-   **Noita Haptics**, accept the full-permissions prompt, and restart if asked.
-5. Start or continue a run. Messages in the bottom-left corner say when
-   Intiface and the toy are connected.
+   - Steam on Linux: `~/.local/share/Steam/steamapps/common/Noita/mods/`
+   - From a git clone, name the folder `noita_haptics`:
+     `git clone <repo url> noita_haptics`
+2. **pollnet is included.** The mod talks to Intiface through
+   [pollnet](https://github.com/probable-basilisk/pollnet) (MIT licensed); its
+   32-bit Windows DLL ships in `bin/pollnet.dll`. The same DLL works on Linux,
+   since Noita runs as a Windows game under Proton.
+3. **Start Intiface Central.** Connect your toy, then press **Start Server**.
+   (Linux: Flathub `com.nonpolynomial.intiface_central` or AUR `intiface-central`.
+   It also runs on your phone; see [Intiface on your phone](#intiface-on-your-phone).)
+4. **Enable the mod.** In Noita's **Mods** menu, set **Unsafe mods** to
+   **Allowed** (the mod needs it to talk to Intiface), enable **Noita Haptics**,
+   accept the prompt, and restart if asked.
+5. **Play.** Messages in the bottom-left corner tell you when Intiface and the
+   toy are connected. Press **Home** to feel a test buzz.
 
-## Keys
+## What you feel
+
+| Event | How it feels |
+| ----- | ------------ |
+| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. |
+| Explosions | Anything that explodes on screen, yours or not, sized by the game's own screen shake and its distance. It lands on one motor and rolls to the other; rockets and bigger leave a rumble rocking between them. |
+| Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. |
+| Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. |
+| Landing | A low thud sized by how far Minä fell. Small hops don't count. |
+| Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. |
+| Damage | A spike sized by how much health the hit took. |
+| Low health | A heartbeat below 25% health, faster as it drops. |
+| Electrocution | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. |
+| Death | A slow, somber wave of fading echoes. |
+| Inventory clicks | Optional, off by default: short clicks when you open the inventory, move spells or switch wands. Nice for letting spectators feel your wand building. |
+| Screen-shaking enemy shots | A light kick when an enemy fires a rocket or the like. |
+
+Toys with two motors split the work: one plays the steady feel (rumbles,
+waves, heartbeat), the other the short hits. A toy with one motor plays
+whichever is stronger at the moment.
+
+## Controls
 
 | Key  | Does |
 | ---- | ---- |
-| Home | Motor test: one long buzz on the "steady effects" motor, then two short buzzes on the "hits" motor. Also unmutes after a panic stop. |
-| End  | Panic: stop everything and mute until Home is pressed. |
+| Home | Test buzz on every toy: one long buzz on the steady motor, then two short ones on the hits motor. Also turns the mod back on after End. |
+| End  | Stop: every toy stops at once and the mod stays muted until you press Home (or a toy's Test button). |
 
-If the keys do nothing, use the **[Test]** and **[Stop]** buttons in the
-bottom-right corner instead. They sit next to a status line that shows whether
-Intiface and the toy are connected. You can hide the panel in the settings.
+If the keys don't work, open the inventory: the status line appears in the
+bottom-right corner with **[Toys]**, and each toy has its own **[Test]**
+button in that panel. The status line only shows while the inventory is open,
+unless you turn on **Status line outside the inventory** in the settings.
 
-The toy also stops while the game is paused (setting), when Minä dies, and when
-Noita closes (Intiface stops devices when the client disconnects).
+Toys also go quiet while the game is paused (a setting), and stop when Noita
+closes.
 
-## Settings (Mods > Mod settings)
+## Per-toy settings
 
-- **Intiface address**: change only if you moved Intiface's port.
-- **Maximum intensity**: hard cap on everything the mod sends. Default 60%.
-- **Updates per second**: how often the toy gets new commands (default 10).
-  Lower it if the toy keeps dropping its Bluetooth connection.
-- **Swap motors**: use this if the motor test shows the long buzz on the motor
-  you'd rather have for hits.
-- **Strength per effect** (Wand shots, Explosions and screen shake, Kicks,
-  Damage taken, Low health heartbeat, Electrocution build-up, Death): 0% to 200%,
-  0% turns the effect off.
-- **Keep feeling the world after death** (off by default): explosions and
-  screen-shaking shots keep coming through behind the game-over screen.
+Open the inventory and click **[Toys]**. You get one row per toy and one
+column per kind of event (hover an icon to see its name):
+
+- **Cells**: left click +10%, right click -10%. Shift+left click turns the
+  effect off for that toy, and back on. Shift+right click makes it follow the
+  Mod Settings again. White numbers are set for that toy, grey ones come from
+  the Mod Settings, and "-" means off.
+- **All**: the toy's overall strength, on top of Maximum intensity.
+- **Hits on**: which motor plays the short hits, on toys with two motors.
+- **[Test]**: buzzes only that toy, so you can tell the rows apart.
+- The small bars left of each name show what its motors are doing right now.
+
+Toys are remembered by the name Intiface shows (you can rename them in
+Intiface). Toys that aren't connected stay listed in grey, with their settings
+kept.
+
+**Sharing settings:** click a toy's name to pick it, then **[Copy code]** puts
+its settings on the clipboard as a short code like `NH1-AAAAAAA62K2K`. To use
+someone's code, copy it, pick your toy and click **[Paste code]**. **[Reset]**
+makes the picked toy follow the Mod Settings again.
+
+## Mod settings
+
+Under **Mods > Mod settings**. These are the defaults for every toy; a toy
+follows them unless you change a value for it in the [Toys] panel.
+
+- **Intiface address**: where Intiface's server is. Leave it as
+  `ws://127.0.0.1:12345` when Intiface runs on the same computer; set it to
+  your phone's address when it runs there.
+- **Maximum intensity**: a hard cap on everything the mod sends. Default 60%.
+- **Updates per second**: how often toys get new commands (default 10). Lower
+  it if a toy keeps dropping its Bluetooth connection.
+- **Swap motors**: if the test buzz shows the long buzz on the motor you'd
+  rather have for hits.
+- **Strength per effect**, 0% to 200% (0% turns it off): Wand shots,
+  Explosions and screen shake, Earthquakes and big events, Kicks, Landing,
+  Liquids, Damage taken, Low health heartbeat, Electrocution, Death.
 - **UI and inventory clicks** (on/off) and **UI click strength** (0 to 100%).
-- **Smoothing: ramp-up** (0 to 1000 ms): glide up to new levels instead of
-  jumping. Short events are held longer so a single shot still comes through.
-- **Smoothing: fade-out** (0 to 2000 ms): fade down after events instead of
-  stopping sharply. Pausing, the Stop button and End still cut off at once.
-- **Idle level** (0 to 30%): a gentle constant buzz on the steady motor while
-  playing.
+- **Keep feeling the world after death**: explosions and screen-shaking shots
+  keep coming through behind the game-over screen.
+- **Smoothing: ramp-up** (0 to 1 s) and **fade-out** (0 to 2 s): glide between
+  levels instead of jumping. Stopping and pausing still cut off at once.
+- **Idle level** (0 to 30%): a gentle constant buzz while playing.
 - **Same on both motors**: drive both motors with everything.
-- **Log events**: writes every event (shots, hits, kicks, explosions) and where
-  it was detected to `logger.txt`, for troubleshooting.
-- **Show status panel**, **Stop when paused**.
+- **Stop when paused**, **Status line outside the inventory**.
+- **Log events**: writes every event to `logger.txt`, for troubleshooting.
+
+## Intiface on your phone
+
+Bluetooth from a PC across the room can be patchy, especially once the toy is
+in a body, which absorbs the signal. Intiface Central also runs on Android and
+iOS, and a phone near you usually keeps a much steadier connection, with no
+noticeable extra lag.
+
+1. Install Intiface Central on the phone, pair the toy there and start its
+   server. Its **Listen on all network interfaces** setting (in the engine
+   settings) lets the PC connect; on phones it's on by default.
+2. Keep the phone and the PC on the same network.
+3. In Noita's Mod settings, set **Intiface address** to the phone's IP
+   address on that network, with Intiface's port, for example
+   `ws://192.168.1.50:12345`. The phone's Wi-Fi details show its IP address.
 
 ## Troubleshooting
 
-- "needs unsafe mods": Unsafe mods is not set to Allowed.
-- "could not load bin/pollnet.dll": the DLL is missing, is the 64-bit build,
-  or is in the wrong folder.
-- "can't reach Intiface": Intiface Central isn't running or its server isn't
-  started. The mod keeps retrying every 5 seconds.
-- Toy keeps disconnecting: lower **Updates per second**, keep the toy close to
-  the Bluetooth adapter, and check the adapter (see Intiface's Satisfyer notes).
-  When the toy drops, the mod asks Intiface to scan again, so it can come back
-  without restarting anything.
-- Noita's own log (`logger.txt` in the Noita folder) has every Haptics line.
+- **"needs unsafe mods"**: set **Unsafe mods** to **Allowed** in the Mods menu.
+- **"could not load bin/pollnet.dll"**: the DLL is missing, in the wrong
+  folder, or the 64-bit build.
+- **"can't reach Intiface"**: Intiface isn't running, its server isn't
+  started, or the address is wrong. The mod keeps retrying every 5 seconds.
+- **The toy keeps disconnecting**: move the Bluetooth adapter or phone closer,
+  or lower **Updates per second**. When a toy drops, the mod asks Intiface to
+  look for it again, so it comes back without restarting anything.
+- Every Haptics message also goes to `logger.txt` in the Noita folder.
+
+## Reporting problems
+
+Open an issue with what happened, your setup (Windows or Linux, toy, where
+Intiface runs) and the `Haptics` lines from `logger.txt`, written with
+**Log events** turned on. The issue form asks for all of it.
+
+Note: the mod can't go on the Steam Workshop. It needs unsafe mods to talk to
+Intiface, and Noita's Workshop doesn't take mods that ask for that, so it's
+installed by hand from the releases here.
 
 ## Developing
 
 `luajit tests/run_tests.lua` (run from this folder) runs the mod against a fake
-Intiface server with stubbed Noita functions. No game or toy needed.
+Intiface server with stubbed Noita functions. No game or toy needed. GitHub
+Actions runs them on every push; pushing a tag like `v0.4.0` also builds the
+release zip and publishes it as a GitHub release.
+
+How it hears about things, in short: hook scripts on the player for shots and
+damage; a marker in the kick list for kicks; a watch on on-screen projectiles
+and explosive props for explosions; one line in front of each vanilla script
+that shakes the screen for earthquakes; and Minä's own components for landing,
+liquids and the wand's electric charge.
 
 Files:
 
 - `init.lua`: Noita callbacks, keys, settings, pause and death handling
 - `files/buttplug.lua`: Buttplug client (spec v3: handshake, device list, ScalarCmd, ping, reconnect)
-- `files/haptics.lua`: engine with an "ambient" and an "impulse" channel, attack/hold/decay envelopes, and the shot, hit and heartbeat patterns
-- `files/world_watch.lua`: watches on-screen explosives and screen-shaking shots, and reads the held wand's electric charge
-- `files/kick_marker.xml`, `files/kick_marker.lua`: added to the player's kick list; the game spawns it at the kick point and it checks what the kick hit
-- `files/ui_watch.lua`: watches inventory open/close, mouse grab/drop, slot changes and wand switching
-- `files/player_shot.lua`, `files/player_damage.lua`: hook scripts attached to the player as LuaComponents. They run in their own Lua states and report to `init.lua` through game globals.
+- `files/haptics.lua`: the vibration engine: two channels, envelopes and every effect's pattern
+- `files/world_watch.lua`: on-screen explosives, screen-shaking shots, the Earthquake spell, the wand's electric charge
+- `files/body_watch.lua`: Minä landing and being in liquids
+- `files/shake_hook.lua`: the line put in front of the game's screen-shaking scripts, and their list
+- `files/kick_marker.xml`, `files/kick_marker.lua`: spawned by the game at the kick point; checks what the kick hit
+- `files/ui_watch.lua`: inventory open/close, slot changes and wand switching
+- `files/player_shot.lua`, `files/player_damage.lua`: hook scripts on the player, reporting through game globals
+- `files/profiles.lua`: per-toy settings, their storage and share codes
+- `files/panel.lua`, `files/ui/`: the [Toys] panel and its icons
+- `files/clipboard.lua`: Windows clipboard through FFI, for share codes
 - `files/pollnet_ffi.lua`: FFI binding for pollnet's WebSocket client
 - `files/json.lua`: small JSON encoder/decoder
+
+## License
+
+The mod's code is MIT licensed, see [LICENSE](LICENSE). `bin/pollnet.dll` is
+[pollnet](https://github.com/probable-basilisk/pollnet), also MIT licensed
+([bin/pollnet_LICENSE.txt](bin/pollnet_LICENSE.txt)).
+
+The logo and social preview in `assets/` are edited from Noita's own sprites
+(the Ylialkemisti and two wands), which belong to Nolla Games. They are not
+covered by the MIT license.
+
+Noita Haptics is an unofficial fan mod. It is not made, endorsed or supported
+by Nolla Games. Noita and its art belong to Nolla Games.

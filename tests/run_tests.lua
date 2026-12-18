@@ -171,7 +171,37 @@ GuiCreate = function() return {} end
 GuiStartFrame = function() gui_texts = {} end
 GuiGetScreenDimensions = function() return 640, 360 end
 GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text end
-GuiButton = function(_, id) local c = gui_clicks[id]; gui_clicks[id] = nil; return c == true, false end
+-- Widgets of the last frame, in draw order, for the panel tests. A widget in
+-- a pushed id scope is clicked through scoped_clicks[id] = "left"/"right".
+local gui_scope, widgets, last_widget = nil, {}, nil
+local scoped_clicks = {}
+local held = {}
+local function widget(kind, id, label)
+  last_widget = { kind = kind, id = id, scope = gui_scope, label = label }
+  widgets[#widgets + 1] = last_widget
+  if gui_scope then
+    local c = scoped_clicks[id]
+    scoped_clicks[id] = nil
+    return c == "left", c == "right"
+  end
+  local c = gui_clicks[id]; gui_clicks[id] = nil
+  return c == true, false
+end
+GuiStartFrame = function() gui_texts = {}; widgets = {} end
+GuiButton = function(_, id, _, _, text) return widget("button", id, text) end
+GuiImageButton = function(_, id) return widget("imgbtn", id) end
+GuiImage = function(_, id, _, _, sprite) widget("image", id, sprite) end
+GuiTooltip = function(_, title) if last_widget then last_widget.tip = title end end
+GuiIdPushString = function(_, s) gui_scope = s end
+GuiIdPop = function() gui_scope = nil end
+GuiColorSetForNextWidget = function() end
+GuiZSetForNextWidget = function() end
+GuiOptionsAddForNextWidget = function() end
+GuiImageNinePiece = function() end
+GuiGetTextDimensions = function(_, t) return #t * 4, 6 end
+GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text; last_widget = nil end
+InputIsKeyDown = function(k) return held[k] == true end
+ModSettingSet = function(k, v) settings[k] = v end
 print = function() end
 
 dofile("init.lua")
@@ -188,6 +218,8 @@ local function scalar_cmds_since(i)
   end
   return out
 end
+
+settings["noita_haptics.status_outside_inventory"] = true -- most tests use the in-game status line
 
 -- 1. Connect and handshake
 frame(10)
@@ -324,19 +356,22 @@ server.refuse = false
 frame(60 * 6)
 check(table.concat(prints, "\n", before_prints + 1):find("connected to Fake Intiface"), "connects once the server is back")
 
--- 11. Panel buttons and held-key fallback
-check(table.concat(gui_texts, " "):find("Haptics: 1 toy"), "panel shows the toy")
+-- 11. Status line, End / Home, and held-key fallback
+check(table.concat(gui_texts, " "):find("Haptics: 1 toy"), "status line shows the toy")
+local status_buttons = 0
+for _, w in ipairs(widgets) do if w.label == "[Test]" or w.label == "[Stop]" then status_buttons = status_buttons + 1 end end
+check(status_buttons == 0, "no separate Test / Stop buttons on the status line")
 mark = #server.sent
-gui_clicks[7302] = true
+keys_down[77] = true
 frame(2)
-check(table.concat(gui_texts, " "):find("muted"), "Stop button mutes")
+check(table.concat(gui_texts, " "):find("muted"), "End mutes")
 local panel_stop = false
 for k = mark + 1, #server.sent do if server.sent[k].name == "StopAllDevices" then panel_stop = true end end
-check(panel_stop, "Stop button sends StopAllDevices")
+check(panel_stop, "End sends StopAllDevices")
 mark = #server.sent
-gui_clicks[7301] = true
+keys_down[74] = true
 frame(60)
-check(#scalar_cmds_since(mark) > 0, "Test button runs the motor test")
+check(#scalar_cmds_since(mark) > 0, "Home unmutes and runs the motor test")
 frame(180)
 -- A game where InputIsKeyJustDown never fires but InputIsKeyDown works
 local held = {}
@@ -530,10 +565,17 @@ world.charges[701].charge = 110
 local high = peaks_during(60)
 check(low[0] > 0.1 and high[0] > low[0] + 0.3, "buzz grows with charge (" .. low[0] .. " -> " .. high[0] .. ")")
 check(table.concat(gui_texts, " "):find("zap 9%d%%"), "panel shows the charge")
+-- the zap: charge resets from nearly full -> a hard jolt on both motors
+world.charges[701].charge = 0
+local jolt = peaks_during(20)
+check(jolt[0] >= 0.9 and jolt[1] >= 0.9, "the zap is a full-strength jolt on both motors (" .. jolt[0] .. ", " .. jolt[1] .. ")")
+world.charges[701].charge = 110
+frame(60)
 world.held = 0
 frame(5)
 p = peaks_during(30)
 check(p[0] == 0, "buzz stops when the wand is put away")
+check(p[1] == 0, "putting the wand away is not a zap")
 
 -- 25. Kick hook is installed, kept, and re-added after a perk wipes it
 check(world.kick_entities:find("crack_ice.xml", 1, true) and world.kick_entities:find("kick_marker.xml", 1, true),
@@ -769,10 +811,10 @@ local open_peak = pause_frames(20)
 check(open_peak > 0.2 and open_peak <= 0.35, "opening the inventory clicks at the UI strength (" .. open_peak .. ")")
 check(pause_frames(20) == 0, "then quiet")
 
--- Grab and drop with the mouse
+-- A plain click (empty space, the mod's panel) is not an inventory action
 mouse.down = true
 local grab_peak = pause_frames(15)
-check(grab_peak > 0.3, "grabbing an item clicks (" .. grab_peak .. ")")
+check(grab_peak == 0, "a plain click in the inventory is silent (" .. grab_peak .. ")")
 -- moving the spell to another slot, then releasing
 world.slots[1003] = { 3, 0 }
 mouse.down = false
@@ -950,6 +992,452 @@ check(hits_felt == 20, "every spark bolt reaches the toy at full strength even a
 settings["noita_haptics.update_rate"] = 10
 clock = clock + 1.1
 frame(30)
+
+-- 35. A second toy (one motor) gets the same events
+settings["noita_haptics.max_intensity"] = 1.0
+settings["noita_haptics.update_rate"] = 10
+settings["noita_haptics.smooth_rise"] = 0
+settings["noita_haptics.smooth_fall"] = 0
+clock = clock + 1.1
+server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Partner Toy", DeviceIndex = 5,
+  DeviceMessages = { ScalarCmd = { { StepCount = 20, ActuatorType = "Vibrate" } } } } } })
+keys_down[74] = true   -- unmute
+frame(200)
+local function device_peaks(frames, action)
+  local start = #server.sent
+  if action then action() end
+  frame(frames)
+  local pk = { [4] = { [0] = 0, [1] = 0 }, [5] = { [0] = 0 } }
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      local d = pk[cmd.DeviceIndex]
+      if d then d[sc.Index] = math.max(d[sc.Index] or 0, sc.Scalar) end
+    end
+  end
+  return pk
+end
+local pk = device_peaks(30, function() shot(500) end)
+check(pk[4][1] >= 0.4, "first toy feels the shot (" .. pk[4][1] .. ")")
+check(pk[5][0] >= 0.4, "one-motor toy feels the shot too (" .. pk[5][0] .. ")")
+frame(60)
+
+-- 36. The panel opens from [Toys] with the inventory open
+world.inventory_open = true; OnPausedChanged(true, true)
+local function pause_frame(n)
+  for _ = 1, (n or 1) do clock = clock + 1 / 60; OnPausePreUpdate() end
+end
+pause_frame(2)
+local toys_button = false
+for _, w in ipairs(widgets) do if w.label == "[Toys]" then toys_button = true end end
+check(toys_button, "[Toys] is offered while the inventory is open")
+gui_clicks[7303] = true
+pause_frame(2)
+local function has_text(pat)
+  for _, t in ipairs(gui_texts) do if t:find(pat) then return true end end
+  return false
+end
+check(has_text("Noita Haptics: toys"), "panel opens")
+local function find_widget(tip_prefix, nth, kind)
+  local n = 0
+  for _, w in ipairs(widgets) do
+    if (not kind or w.kind == kind) and ((w.tip and w.tip:sub(1, #tip_prefix) == tip_prefix) or w.label == tip_prefix) then
+      n = n + 1
+      if n == (nth or 1) then return w end
+    end
+  end
+end
+check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
+local cells = 0
+for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
+check(cells == 24, "twelve event cells per toy (" .. cells .. ")")
+
+-- 37. Shift+click turns the partner's explosions off, and that sticks
+local function click(tip, nth, how, kind)
+  local w = find_widget(tip, nth, kind)
+  check(w ~= nil, "finds widget " .. tip)
+  if w then scoped_clicks[w.id] = how or "left" end
+  pause_frame(1)
+end
+held[225] = true
+click("Explosions:", 2, "left", "imgbtn")
+held[225] = nil
+pause_frame(1)
+check(find_widget("Explosions: off (set for this toy)", 1, "imgbtn"), "partner explosions show off")
+check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "own explosions still follow Mod Settings")
+check(type(settings["noita_haptics.toys"]) == "string" and settings["noita_haptics.toys"]:find("Partner Toy="), "change is saved")
+-- right click lowers the first toy's shots by 10%
+click("Wand shots:", 1, "right", "imgbtn")
+pause_frame(1)
+check(find_widget("Wand shots: 90% (set for this toy)", 1, "imgbtn"), "right click lowers by 10%")
+-- shift + right click goes back to Mod Settings
+held[225] = true
+click("Wand shots:", 1, "right", "imgbtn")
+held[225] = nil
+pause_frame(1)
+check(find_widget("Wand shots: 100% (from Mod Settings)", 1, "imgbtn"), "shift+right click returns to Mod Settings")
+world.inventory_open = false; OnPausedChanged(false, false)
+frame(60)
+pk = device_peaks(0, function() explode(703, 30, 0, 20, 30, true) end)
+check(pk[4][1] >= 0.5, "first toy feels the explosion (" .. pk[4][1] .. ")")
+check(pk[5][0] == 0, "partner's toy with explosions off stays still (" .. pk[5][0] .. ")")
+frame(60)
+pk = device_peaks(30, function() shot(500) end)
+check(pk[5][0] >= 0.4, "partner still feels shots")
+frame(60)
+
+-- 38. Settings survive a restart (stored string round trip)
+local profiles = dofile("files/profiles.lua")
+local P1 = profiles.new()
+local defaults = { shots = 1, explosions = 1, kicks = 1, damage = 1, heartbeat = 1, electric = 1, death = 1, ui = 0, idle = 0, all = 1, hits = 2 }
+P1:set("Odd|name=x%", "explosions", 1.4)
+P1:set("Odd|name=x%", "idle", 0.06)
+P1:set("Other", "hits", 1)
+local P2 = profiles.new(P1:serialize())
+check(P2:get("Odd|name=x%", "explosions", defaults) == 1.4, "gain survives round trip")
+check(math.abs(P2:get("Odd|name=x%", "idle", defaults) - 0.06) < 1e-9, "idle survives round trip")
+check(P2:get("Other", "hits", defaults) == 1, "hits motor survives round trip")
+local v, own = P2:get("Other", "shots", defaults)
+check(v == 1 and not own, "untouched values follow defaults")
+check(#P2:known() == 2, "both toys remembered")
+
+-- 39. Share codes
+local vals = P2:resolve("Odd|name=x%", defaults)
+local code = profiles.encode(vals)
+check(code:match("^NH1%-[0-9A-Z]+$") and #code == 4 + #profiles.FIELDS + 1, "code looks like NH1-... (" .. code .. ")")
+local back = profiles.decode("  " .. code:lower() .. "\n")
+check(back and back.explosions == 1.4 and math.abs(back.idle - 0.06) < 1e-9, "code decodes, any case and spacing")
+local typo = code:sub(1, 6) .. (code:sub(7, 7) == "A" and "B" or "A") .. code:sub(8)
+check(profiles.decode(typo) == nil, "a typo is caught")
+check(profiles.decode("hello") == nil, "random text is rejected")
+
+-- 40. Copy and paste through the panel
+local clip = loaded["mods/noita_haptics/files/clipboard.lua"]
+local clip_text
+clip.set = function(t) clip_text = t return true end
+clip.get = function() return clip_text end
+world.inventory_open = true; OnPausedChanged(true, true)
+pause_frame(2)
+if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
+click("Partner Toy", 1, "left", "button")      -- pick the partner's row
+click("[Copy code]", 1, "left", "button")
+check(clip_text and profiles.decode(clip_text) and profiles.decode(clip_text).explosions == 0, "copies the partner's settings (" .. tostring(clip_text) .. ")")
+click("Satisfyer Plug-ilicious 2", 1, "left", "button")
+click("[Paste code]", 1, "left", "button")
+pause_frame(1)
+check(find_widget("Explosions: off (set for this toy)", 1, "imgbtn"), "pasted into the first toy")
+clip_text = "garbage"
+click("[Paste code]", 1, "left", "button")
+pause_frame(1)
+check(has_text("Not pasted"), "bad paste is reported")
+click("[Reset]", 1, "left", "button")
+pause_frame(1)
+check(find_widget("Explosions: 100% (from Mod Settings)", 1, "imgbtn"), "reset returns the toy to Mod Settings")
+click("Satisfyer Plug-ilicious 2", 1, "left", "button")  -- unpick
+clip_text = nil
+click("[Copy code]", 1, "left", "button")
+pause_frame(1)
+check(clip_text == nil and has_text("Pick a toy first"), "Copy with no toy picked says to pick one")
+
+-- 41. Per-toy Test buzzes only that toy
+local start = #server.sent
+click("Test this toy only", 2, "left", "button")
+world.inventory_open = false; OnPausedChanged(false, false)
+frame(150)
+local t4, t5 = 0, 0
+for _, cmd in ipairs(scalar_cmds_since(start)) do
+  for _, sc in ipairs(cmd.Scalars) do
+    if cmd.DeviceIndex == 4 then t4 = math.max(t4, sc.Scalar) else t5 = math.max(t5, sc.Scalar) end
+  end
+end
+check(t5 >= 0.5 and t4 == 0, "test buzzes only the chosen toy (" .. t4 .. ", " .. t5 .. ")")
+
+-- 42. Overall strength scales one toy only
+world.inventory_open = true; OnPausedChanged(true, true)
+pause_frame(2)
+if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
+for _ = 1, 10 do click("<", 2, "left", "button") end
+pause_frame(1)
+check(find_widget("Overall strength 50%", 1, "button"), "partner's overall strength at 50%")
+world.inventory_open = false; OnPausedChanged(false, false)
+frame(60)
+pk = device_peaks(30, function() shot(1000) end)
+check(pk[5][0] > 0 and pk[5][0] <= pk[4][1] * 0.6, "partner's toy plays at half strength (" .. pk[5][0] .. " vs " .. pk[4][1] .. ")")
+frame(60)
+
+-- 43. [Toys] also shows if the inventory doesn't pause the game
+world.inventory_open = true
+frame(2)
+local seen = false
+for _, w in ipairs(widgets) do if w.label == "[Toys]" or w.label == "[Hide toys]" then seen = true end end
+check(seen, "[Toys] shows with the inventory open during world updates")
+world.inventory_open = false
+frame(2)
+seen = false
+for _, w in ipairs(widgets) do if w.label == "[Toys]" then seen = true end end
+check(not seen, "[Toys] hides when the inventory closes")
+
+-- 44. By default the status line only shows with the inventory open
+settings["noita_haptics.status_outside_inventory"] = nil
+clock = clock + 1.1
+frame(2)
+gui_texts, widgets = {}, {}
+frame(2)
+check(#gui_texts == 0 and #widgets == 0, "nothing drawn while playing by default")
+world.inventory_open = true
+frame(2)
+check(has_text("^Haptics:") and find_widget("[Toys]", 1, "button"), "status line and [Toys] show with the inventory open")
+world.inventory_open = false
+frame(2)
+
+-- 45. Scripted screen shakes: the hook line wraps GameScreenshake in a game script
+local shake_hook = dofile("files/shake_hook.lua")
+local files_content = { ["data/scripts/buildings/altar_collapse.lua"] = "-- collapse\nfunction collapse() GameScreenshake( 40 ) end\n" }
+ModTextFileGetContent = function(f) return files_content[f] end
+ModTextFileSetContent = function(f, c) files_content[f] = c end
+check(shake_hook.install() == 1, "hooks the scripts that exist")
+check(shake_hook.install() == 0, "never hooks a script twice")
+local hooked = files_content["data/scripts/buildings/altar_collapse.lua"]
+check(select(2, hooked:gsub("\n", "")) == 2, "hook adds no lines (error line numbers stay right)")
+local real_calls = {}
+local env = setmetatable({
+  GameScreenshake = function(...) real_calls[#real_calls + 1] = { n = select("#", ...), ... } end,
+  GameGetCameraPos = function() return 0, 0 end,
+}, { __index = _G })
+local chunk = assert(loadstring(hooked))
+setfenv(chunk, env)
+chunk()
+env.collapse()
+check(#real_calls == 1 and real_calls[1].n == 1 and real_calls[1][1] == 40, "game's own shake still runs with the same arguments")
+check(tonumber(globals["noita_haptics_quake"]) == 40, "shake strength reported (" .. tostring(globals["noita_haptics_quake"]) .. ")")
+env.GameScreenshake(30, 600, 0)                      -- far away, weaker than the 40 already noted
+check(tonumber(globals["noita_haptics_quake"]) == 40, "a weaker far shake doesn't replace a stronger one")
+check(#real_calls == 2 and real_calls[2].n == 3, "calls with a position pass it on")
+globals["noita_haptics_quake"] = "0"
+env.GameScreenshake(150)
+-- the mod turns it into a tremor across both motors for a couple of seconds
+local qs = #server.sent
+frame(30)
+local q4a, q4b, q5, last_t = 0, 0, 0, 0
+local t_start = clock
+frame(150)
+for _, cmd in ipairs(scalar_cmds_since(qs)) do
+  for _, sc in ipairs(cmd.Scalars) do
+    if cmd.DeviceIndex == 4 and sc.Index == 0 then q4a = math.max(q4a, sc.Scalar) end
+    if cmd.DeviceIndex == 4 and sc.Index == 1 then q4b = math.max(q4b, sc.Scalar) end
+    if cmd.DeviceIndex == 5 then q5 = math.max(q5, sc.Scalar) end
+  end
+end
+check(q4a >= 0.5 and q4b >= 0.5, "a big scripted quake rocks both motors (" .. q4a .. ", " .. q4b .. ")")
+check(q5 > 0, "the partner's toy feels it too")
+frame(120)
+
+-- 46. The Earthquake spell's effect appearing on screen
+EntityGetFilename = function(id) return (world.filenames or {})[id] or "" end
+world.filenames = { [710] = "data/entities/projectiles/deck/crumbling_earth_effect.xml" }
+pk = device_peaks(90, function() place(710, 40, 0, { projectile_player = true }) end)
+check(pk[4][0] >= 0.4 and pk[4][1] >= 0.4, "the Earthquake spell rumbles (" .. pk[4][0] .. ", " .. pk[4][1] .. ")")
+world.entities[710].alive = false
+frame(120)
+-- quakes off for the partner in the panel
+settings["noita_haptics.gain_quakes"] = 0
+clock = clock + 1.1
+frame(2)
+globals["noita_haptics_quake"] = "150"
+pk = device_peaks(60)
+check(pk[4][0] == 0 and pk[5][0] == 0, "0% in Mod Settings turns quakes off")
+settings["noita_haptics.gain_quakes"] = nil
+clock = clock + 1.1
+frame(2)
+
+-- 47. Older share codes (11 values) still paste; the new value follows defaults
+local old = profiles.decode("NH1-AAAAAAA62K2K")
+check(old and old.shots == 1 and old.quakes == nil, "an older code still reads")
+check(#profiles.encode(profiles.new():resolve("x", { shots = 1, explosions = 1, kicks = 1, damage = 1, heartbeat = 1, electric = 1, death = 1, ui = 0, idle = 0, all = 1, hits = 2, quakes = 1 })) == 4 + #profiles.FIELDS + 1, "new codes carry every value")
+local Pold = profiles.new("v1;Old toy=AAAAAAA62K2")
+check(Pold:get("Old toy", "ui", {}) == 0.3, "settings stored by the older version still load")
+
+-- 48. Landing: a thud sized by the fall, small hops ignored
+world.on_ground, world.vx, world.vy = true, 0, 0
+world.mLiquidCount, world.mAirAreWeInWater, world.mLiquidMaterialWeAreIn = 0, false, -1
+local base_first = EntityGetFirstComponent
+EntityGetFirstComponent = function(e, t)
+  if e == 1 and t == "CharacterDataComponent" then return 13 end
+  return base_first(e, t)
+end
+local base_get = ComponentGetValue2
+ComponentGetValue2 = function(c, field)
+  if c == 13 and field == "is_on_ground" then return world.on_ground end
+  if c == 13 and field == "mVelocity" then return world.vx, world.vy end
+  return base_get(c, field)
+end
+CellFactory_GetName = function(id) return ({ [3] = "water", [7] = "oil", [9] = "acid" })[id] or "" end
+frame(30)
+local function fall_from(height, speed)
+  world.on_ground = false
+  for i = 1, 20 do world.entities[1].y = -height * math.sin(i / 20 * math.pi / 2); world.vy = -100; frame(1) end
+  for i = 1, 20 do world.entities[1].y = -height * (1 - i / 20); world.vy = speed; frame(1) end
+  world.entities[1].y = 0
+  local start = #server.sent
+  world.on_ground = true; world.vy = 0
+  frame(30)
+  local a, b = 0, 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 0 then a = math.max(a, sc.Scalar) end
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then b = math.max(b, sc.Scalar) end
+    end
+  end
+  frame(30)
+  return a, b
+end
+local hop = fall_from(6, 60)
+check(hop == 0, "a small hop is no landing (" .. hop .. ")")
+local small = fall_from(40, 200)
+local big, big_hits = fall_from(300, 500)
+check(small > 0.2, "a 40 px drop thuds (" .. small .. ")")
+check(big >= 0.9 and big > small + 0.3, "a big drop thuds much harder (" .. big .. " vs " .. small .. ")")
+check(big_hits > 0 and big_hits < big, "with a smaller kick on the hits motor (" .. big_hits .. ")")
+
+-- 49. Liquids: splash, wave while in it, deeper when under
+local function levels_for(frames)
+  local start = #server.sent
+  frame(frames)
+  local lo, hi, hb = 1, 0, 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 0 then lo = math.min(lo, sc.Scalar); hi = math.max(hi, sc.Scalar) end
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then hb = math.max(hb, sc.Scalar) end
+    end
+  end
+  return lo, hi, hb
+end
+world.on_ground = false; world.vy = 300
+frame(5)
+world.mLiquidCount, world.mLiquidMaterialWeAreIn = 6, 3
+local _, splash_hi, splash_hits = levels_for(20)
+check(splash_hits >= 0.4, "falling into water splashes (" .. splash_hits .. ")")
+world.vy = 0
+frame(60)
+local lo, hi = levels_for(180)
+check(hi > 0.15 and hi - lo >= 0.1, "a slow wave rolls while wading (" .. lo .. " - " .. hi .. ")")
+world.mAirAreWeInWater = true
+frame(30)
+local _, under_hi = levels_for(240)
+check(under_hi > hi, "deeper with the head under (" .. under_hi .. " vs " .. hi .. ")")
+world.mAirAreWeInWater, world.mLiquidCount = false, 0
+frame(60)
+local _, out_hi = levels_for(60)
+check(out_hi == 0, "stops when out of the liquid (" .. out_hi .. ")")
+world.on_ground = true
+frame(30)
+
+-- 50. Perk projectiles (Levitation Trail) are not wand shots
+local frame_no = 0
+GameGetFrameNum = function() return frame_no end
+world.cast_frame = -100
+local base_first2 = EntityGetFirstComponentIncludingDisabled
+EntityGetFirstComponentIncludingDisabled = function(e, t)
+  if e == 720 and t == "AbilityComponent" then return 720720 end
+  return base_first2(e, t)
+end
+local base_get2 = ComponentGetValue2
+ComponentGetValue2 = function(c, field)
+  if c == 720720 and field == "mCastDelayStartFrame" then return world.cast_frame end
+  return base_get2(c, field)
+end
+world.entities[720] = { x = 0, y = 0, alive = true, tags = {} }
+world.held = 720
+frame(1)
+frame_no = frame_no + 20   -- well after picking up the wand
+frame(30)
+local function trail_peak(fire)
+  local start = #server.sent
+  for i = 1, 60 do
+    frame_no = frame_no + 1
+    if fire then world.cast_frame = frame_no end
+    if i % 3 == 0 then shot(500) end
+    frame(1)
+  end
+  local pkk = 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do if cmd.DeviceIndex == 4 and sc.Index == 1 then pkk = math.max(pkk, sc.Scalar) end end
+  end
+  frame(30)
+  return pkk
+end
+check(trail_peak(false) == 0, "levitation trail projectiles don't vibrate as shots")
+check(trail_peak(true) > 0.3, "real wand casts still do")
+world.held = 0
+GameGetFrameNum = nil
+frame(10)
+
+-- 51. Windows clipboard path, against a fake user32/kernel32
+local function fake_windows(opts)
+  local clipboard, open, owner = {}, false, nil
+  local W = {}
+  local user32 = {
+    GetActiveWindow = function() return opts.no_window and nil or "hwnd" end,
+    GetForegroundWindow = function() return opts.no_window and nil or "fg" end,
+    OpenClipboard = function(o) if opts.busy or open then return 0 end open = true W.opened_with = W.opened_with or o return 1 end,
+    CloseClipboard = function() open = false return 1 end,
+    EmptyClipboard = function() if not open then return 0 end clipboard = {} return 1 end,
+    SetClipboardData = function(f, mem) if opts.set_fails or not open then return nil end clipboard[f] = mem return mem end,
+    GetClipboardData = function(f) if opts.vanish then return nil end return clipboard[f] end,
+    GetClipboardSequenceNumber = function() return 7 end,
+  }
+  local kernel32 = {
+    GlobalAlloc = function() return {} end, GlobalLock = function(m) return m end,
+    GlobalUnlock = function() return 1 end, GlobalFree = function() return 1 end,
+    GetLastError = function() return 5 end, Sleep = function() end,
+  }
+  W.ffi = {
+    os = "Windows", cdef = function() end,
+    load = function(name) return name == "user32" and user32 or kernel32 end,
+    cast = function(_, v) return v end,
+    new = function() return {} end,
+    copy = function(dst, src, n)
+      if type(src) == "string" then dst.text = src:sub(1, n - 1)
+      else local t = {} for i = 0, n / 2 - 2 do t[#t + 1] = string.char(src[i]) end dst.text = table.concat(t) end
+    end,
+    string = function(p) return p.text end,
+  }
+  W.clipboard = function() return clipboard end
+  return W
+end
+local function load_clipboard(W, popen)
+  local real_ffi, real_popen = package.loaded.ffi, io.popen
+  package.loaded.ffi = W.ffi
+  local m = dofile("files/clipboard.lua")
+  package.loaded.ffi = real_ffi
+  return m, function(fn) io.popen = popen; local a, b = fn(); io.popen = real_popen; return a, b end
+end
+local piped
+local function fake_popen(cmd, mode) piped = {cmd = cmd} return {write = function(_, t) piped.text = t end, close = function() end} end
+
+local W = fake_windows({})
+local cb, with = load_clipboard(W, fake_popen)
+local ok = with(function() return cb.set("NH1-ABC") end)
+check(ok and W.clipboard()[1].text == "NH1-ABC" and W.clipboard()[13].text == "NH1-ABC", "copy stores CF_TEXT and CF_UNICODETEXT")
+check(W.opened_with == "hwnd" and cb.last_report:find("read back ok"), "copy opens with the game window and reads back (" .. cb.last_report .. ")")
+check(cb.get() == "NH1-ABC", "paste reads it")
+check(piped == nil, "clip.exe not used when the API works")
+
+W = fake_windows({set_fails = true}); piped = nil
+cb, with = load_clipboard(W, fake_popen)
+ok = with(function() return cb.set("NH1-XYZ") end)
+check(ok and piped and piped.cmd == "clip" and piped.text == "NH1-XYZ", "falls back to clip.exe (" .. cb.last_report .. ")")
+check(cb.last_report:find("error 5"), "report names the Windows error code")
+
+W = fake_windows({set_fails = true}); piped = nil
+cb, with = load_clipboard(W, nil)
+local err
+ok, err = with(function() return cb.set("NH1-XYZ") end)
+check(not ok and err, "fails cleanly with no fallback (" .. tostring(err) .. ")")
+
+W = fake_windows({busy = true})
+cb, with = load_clipboard(W, nil)
+ok, err = with(function() return cb.set("NH1-XYZ") end)
+check(not ok and cb.last_report:find("open failed"), "busy clipboard is reported")
 
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))

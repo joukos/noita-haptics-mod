@@ -6,6 +6,8 @@
 --    (ExplodeOnDamageComponent). When one disappears on screen, it exploded;
 --    its config_explosion.camera_shake is how hard the game shakes the screen.
 --  * Shots by others: new on-screen projectiles with camera_shake_when_shot.
+--  * The Earthquake spell: its ground-crumbling effect entity appearing on
+--    screen (it has no screen-shake value in the game data).
 --  * Electrocution build-up: the held wand's ElectricChargeComponent
 --    charge / charge_time_frames (the Electric Charge spell in water).
 --
@@ -19,6 +21,9 @@ Watch.__index = Watch
 
 local PROP_SCAN_INTERVAL = 0.5  -- seconds between full scans for explosive props
 local SCREEN_MARGIN = 40        -- pixels outside the camera that still count as on screen
+M.QUAKE_FILES = {
+  ["data/entities/projectiles/deck/crumbling_earth_effect.xml"] = true,
+}
 
 function M.new()
   return setmetatable({
@@ -67,6 +72,10 @@ local function inspect(id, player)
     info.shot_power = math.min(1, power)
     return info
   end
+  if EntityGetFilename then
+    local ok, file = pcall(EntityGetFilename, id)
+    if ok and M.QUAKE_FILES[file] then return { kind = "quake" } end
+  end
   local eod = EntityGetFirstComponentIncludingDisabled(id, "ExplodeOnDamageComponent")
   if eod then
     return {
@@ -87,6 +96,7 @@ end
 --   { type = "explosion", shake = n, radius = n, distance = px }
 --   { type = "shot_shake", shake = n, distance = px }
 --   { type = "own_shot", power = 0..1 }   a new projectile fired by Minä
+--   { type = "quake", distance = px }      the Earthquake spell took effect
 function Watch:update(now, player)
   local events = {}
   local bx, by, bw, bh = GameGetCameraBounds()
@@ -102,7 +112,10 @@ function Watch:update(now, player)
       self.known[id] = info
       -- A brand-new projectile that shakes the screen when fired (not the
       -- player's own: those come through the shot hook).
-      if info and info.kind == "projectile" and info.by_player and not self.first_scan then
+      if info and info.kind == "quake" and not self.first_scan then
+        local x, y = EntityGetTransform(id)
+        events[#events + 1] = { type = "quake", distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2) }
+      elseif info and info.kind == "projectile" and info.by_player and not self.first_scan then
         events[#events + 1] = { type = "own_shot", power = info.shot_power }
       elseif info and info.kind == "projectile" and info.shot_shake > 0
          and not info.by_player and not self.first_scan then
@@ -118,6 +131,10 @@ function Watch:update(now, player)
 
   -- Projectiles every call; everything else (explosive props) less often.
   for _, id in ipairs(EntityGetInRadiusWithTag(cx, cy, scan_radius, "projectile") or {}) do
+    consider(id)
+  end
+  -- (the Earthquake effect is tagged projectile_player only)
+  for _, id in ipairs(EntityGetInRadiusWithTag(cx, cy, scan_radius, "projectile_player") or {}) do
     consider(id)
   end
   if now >= self.next_prop_scan then

@@ -1,0 +1,225 @@
+-- Per-toy settings: one level per kind of event, the toy's overall strength,
+-- and which motor plays the hits.
+--
+-- A toy only stores the values someone changed in the panel. Everything else
+-- follows the Mod Settings, so those keep working as the defaults for every
+-- toy and for toys seen for the first time.
+--
+-- Settings travel as a short share code such as NH1-AAAAAAA62K2K: the
+-- letters after "NH1-" are the values in FIELDS order, then a check letter.
+
+local M = {}
+
+local DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+-- kind: gain   0..200% in 10% steps, multiplies an event's strength
+--       level  absolute strength, `step` and `max` as given
+--       motor  1 or 2: which motor plays the hits on a toy with two or more
+M.FIELDS = {
+  { id = "shots",      kind = "gain",  label = "Wand shots",     icon = "shot" },
+  { id = "explosions", kind = "gain",  label = "Explosions",     icon = "boom" },
+  { id = "kicks",      kind = "gain",  label = "Kicks",          icon = "kick" },
+  { id = "damage",     kind = "gain",  label = "Damage taken",   icon = "hurt" },
+  { id = "heartbeat",  kind = "gain",  label = "Low health heartbeat", icon = "beat" },
+  { id = "electric",   kind = "gain",  label = "Electric charge and zap", icon = "zap" },
+  { id = "death",      kind = "gain",  label = "Death wave",     icon = "death" },
+  { id = "ui",         kind = "level", label = "Inventory clicks", icon = "ui", step = 0.05, max = 1 },
+  { id = "idle",       kind = "level", label = "Idle hum",       icon = "idle", step = 0.02, max = 0.3 },
+  { id = "all",        kind = "level", label = "Overall strength", step = 0.05, max = 1 },
+  { id = "hits",       kind = "motor", label = "Hits on motor" },
+  -- Newer fields go last so older share codes still read (they just lack them).
+  { id = "quakes",     kind = "gain",  label = "Earthquakes and big events", icon = "quake", column = 2.5 },
+  { id = "landing",    kind = "gain",  label = "Landing",        icon = "land", column = 3.5 },
+  { id = "liquids",    kind = "gain",  label = "Liquids: splash and waves", icon = "liquid", column = 3.6 },
+}
+-- Panel column order: fields with an icon, by `column` (default: list order).
+local BY_ID = {}
+for i, f in ipairs(M.FIELDS) do
+  f.column = f.column or i
+  if f.kind == "gain" then f.step, f.max = 0.1, 2 end
+  f.pos = i
+  BY_ID[f.id] = f
+end
+M.BY_ID = BY_ID
+
+local function round(x) return math.floor(x + 0.5) end
+
+-- Value <-> whole number of steps, so stored values never drift.
+local function to_index(f, v)
+  if f.kind == "motor" then return (v == 1) and 1 or 2 end
+  return math.max(0, math.min(round(f.max / f.step), round(v / f.step)))
+end
+local function from_index(f, i)
+  if f.kind == "motor" then return (i == 1) and 1 or 2 end
+  return tonumber(string.format("%.4f", i * f.step))
+end
+
+local Profiles = {}
+Profiles.__index = Profiles
+
+local function escape(name)
+  return (name:gsub("[%%|=%c]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+local function unescape(s)
+  return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+-- `stored` is what serialize() gave earlier (or nil).
+function M.new(stored)
+  local self = setmetatable({ toys = {}, order = {}, last_on = {} }, Profiles)
+  if type(stored) == "string" then
+    local body = stored:match("^v1;(.*)$") or ""
+    for entry in body:gmatch("[^|]+") do
+      local name, vals = entry:match("^(.-)=(.*)$")
+      -- (stored by an older version: fewer fields, the rest follow defaults)
+      if name and #vals >= 1 and #vals <= #M.FIELDS then
+        local key = unescape(name)
+        local t = {}
+        for i, f in ipairs(M.FIELDS) do
+          if i > #vals then break end
+          local c = vals:sub(i, i)
+          local n = DIGITS:find(c, 1, true)
+          if n then t[f.id] = from_index(f, n - 1) end
+        end
+        self.toys[key] = t
+        self.order[#self.order + 1] = key
+      end
+    end
+  end
+  return self
+end
+
+function Profiles:serialize()
+  local parts = {}
+  for _, key in ipairs(self.order) do
+    local t = self.toys[key]
+    if t and next(t) then
+      local vals = {}
+      for i, f in ipairs(M.FIELDS) do
+        local v = t[f.id]
+        if v == nil then vals[i] = "." else
+          local n = to_index(f, v)
+          vals[i] = DIGITS:sub(n + 1, n + 1)
+        end
+      end
+      parts[#parts + 1] = escape(key) .. "=" .. table.concat(vals)
+    end
+  end
+  return "v1;" .. table.concat(parts, "|")
+end
+
+-- Toys that have their own settings, in the order they were first changed.
+function Profiles:known()
+  local out = {}
+  for _, key in ipairs(self.order) do
+    if self.toys[key] and next(self.toys[key]) then out[#out + 1] = key end
+  end
+  return out
+end
+
+-- value, true when the toy has its own value for the field;
+-- defaults[field], false when it follows the Mod Settings.
+function Profiles:get(key, field, defaults)
+  local t = self.toys[key]
+  if t and t[field] ~= nil then return t[field], true end
+  return defaults[field], false
+end
+
+-- Set one value (nil = follow the Mod Settings again).
+function Profiles:set(key, field, value)
+  local f = BY_ID[field]
+  if not f then return end
+  local t = self.toys[key]
+  if not t then
+    t = {}
+    self.toys[key] = t
+    self.order[#self.order + 1] = key
+  end
+  if value == nil then t[field] = nil else t[field] = from_index(f, to_index(f, value)) end
+end
+
+-- One step up (dir = 1) or down (dir = -1).
+function Profiles:adjust(key, field, dir, defaults)
+  local f = BY_ID[field]
+  local v = self:get(key, field, defaults) or 0
+  if f.kind == "motor" then
+    self:set(key, field, v == 1 and 2 or 1)
+    return
+  end
+  self:set(key, field, math.max(0, math.min(f.max, from_index(f, to_index(f, v) + dir))))
+end
+
+-- Off, or back to the value it had before it was switched off.
+function Profiles:toggle_off(key, field, defaults)
+  local v = self:get(key, field, defaults) or 0
+  self.last_on[key] = self.last_on[key] or {}
+  if v > 0 then
+    self.last_on[key][field] = v
+    self:set(key, field, 0)
+  else
+    local back = self.last_on[key][field]
+    if back == nil or back <= 0 then back = defaults[field] end
+    if back == nil or back <= 0 then back = BY_ID[field].kind == "gain" and 1 or BY_ID[field].step * 5 end
+    self:set(key, field, back)
+  end
+end
+
+-- Forget a toy's own values: it follows the Mod Settings again.
+function Profiles:reset(key)
+  self.toys[key] = nil
+  self.last_on[key] = nil
+end
+
+-- Every value in effect for a toy.
+function Profiles:resolve(key, defaults)
+  local out = {}
+  for _, f in ipairs(M.FIELDS) do out[f.id] = (self:get(key, f.id, defaults)) end
+  return out
+end
+
+-- Share codes ------------------------------------------------------------
+
+function M.encode(values)
+  local chars, sum = {}, 0
+  for i, f in ipairs(M.FIELDS) do
+    local n = to_index(f, values[f.id] or 0)
+    chars[i] = DIGITS:sub(n + 1, n + 1)
+    sum = sum + n * (i + 1)
+  end
+  local c = sum % 36
+  return "NH1-" .. table.concat(chars) .. DIGITS:sub(c + 1, c + 1)
+end
+
+-- values table, or nil and a reason.
+function M.decode(text)
+  if type(text) ~= "string" then return nil, "no text" end
+  local s = text:upper():gsub("%s", "")
+  local body = s:match("NH1%-(%w+)")
+  if not body then return nil, "not a Noita Haptics code" end
+  -- The first code version had 11 fields; later ones add fields at the end.
+  if #body < 12 then return nil, "the code is too short" end
+  if #body > #M.FIELDS + 1 then body = body:sub(1, #M.FIELDS + 1) end
+  local count = #body - 1
+  local values, sum = {}, 0
+  for i, f in ipairs(M.FIELDS) do
+    if i > count then break end
+    local n = DIGITS:find(body:sub(i, i), 1, true)
+    if not n then return nil, "the code has a wrong letter" end
+    n = n - 1
+    local top = (f.kind == "motor") and 2 or round(f.max / f.step)
+    if n > top then return nil, "the code has a value out of range" end
+    values[f.id] = from_index(f, n)
+    sum = sum + n * (i + 1)
+  end
+  local check = DIGITS:find(body:sub(-1), 1, true)
+  if not check or (check - 1) ~= sum % 36 then return nil, "the code has a typo (check letter does not match)" end
+  return values
+end
+
+-- Give a toy every value from a code (values an older code lacks follow the
+-- Mod Settings).
+function Profiles:apply(key, values)
+  for _, f in ipairs(M.FIELDS) do self:set(key, f.id, values[f.id]) end
+end
+
+return M

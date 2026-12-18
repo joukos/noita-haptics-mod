@@ -12,6 +12,7 @@ local Engine = {}
 Engine.__index = Engine
 
 local zap_level -- defined below
+local liquid_wave -- defined below
 
 function M.new()
   return setmetatable({
@@ -33,12 +34,12 @@ function Engine:set_hold_extra(seconds)
   self.hold_extra = seconds or 0
 end
 
-local function scaled(self, effect, peak)
-  local g = self.gain[effect]
+-- Gains are applied when the levels are mixed, not when a pulse is made, so
+-- each toy can mix the same events with its own gains (see Engine:mix).
+local function gain_of(gains, effect)
+  local g = effect and gains[effect]
   if g == nil then g = 1 end
-  peak = peak * g
-  if peak > 1 then peak = 1 end
-  return peak
+  return g
 end
 
 -- Steady level for a channel, 0..1. Stays until changed.
@@ -53,10 +54,12 @@ end
 --   hold     seconds at peak
 --   decay    seconds to fall back to 0
 --   delay    seconds before it starts (optional)
-function Engine:pulse(now, channel, peak, attack, hold, decay, delay, effect)
+--   effect   gain name, e.g. "shots" (nil = always full strength)
+--   toy      only this toy feels it (optional, used by the per-toy test)
+function Engine:pulse(now, channel, peak, attack, hold, decay, delay, effect, toy)
   if peak <= 0 then return end
   self.envelopes[#self.envelopes + 1] = {
-    channel = channel, peak = peak, effect = effect,
+    channel = channel, peak = math.min(1, peak), effect = effect, toy = toy,
     attack = attack or 0, hold = (hold or 0) + self.hold_extra, decay = decay or 0,
     start = now + (delay or 0),
   }
@@ -72,29 +75,57 @@ local function envelope_level(e, t)
   return nil -- finished
 end
 
--- Level for every channel at time `now`. With `only` set (a set of effect
--- names, e.g. { ui = true }), only those pulses count (used while paused).
-function Engine:levels(now, only)
+-- Forget envelopes that have finished. Call once per tick before mixing.
+function Engine:prune(now)
+  local keep = {}
+  for _, e in ipairs(self.envelopes) do
+    if envelope_level(e, now - e.start) then keep[#keep + 1] = e end
+  end
+  self.envelopes = keep
+end
+
+-- Level for every channel at time `now`, with the given gains (effect -> 0..2,
+-- missing = 1) and for the given toy (nil = no toy-only pulses). With `only`
+-- set (a set of effect names, e.g. { ui = true }), only those pulses count
+-- (used while paused).
+function Engine:mix(now, gains, only, toy)
+  gains = gains or self.gain
   local out = { ambient = 0, impulse = 0 }
   if not only then
     out.ambient, out.impulse = self.ambient.ambient or 0, self.ambient.impulse or 0
   end
-  local keep = {}
   for _, e in ipairs(self.envelopes) do
-    local level = envelope_level(e, now - e.start)
-    if level then
-      keep[#keep + 1] = e
-      if (not only or only[e.effect]) and level > out[e.channel] then out[e.channel] = level end
+    if (not only or only[e.effect]) and (not e.toy or e.toy == toy) then
+      local level = envelope_level(e, now - e.start)
+      if level then
+        level = level * gain_of(gains, e.effect)
+        if level > 1 then level = 1 end
+        if level > out[e.channel] then out[e.channel] = level end
+      end
     end
   end
-  self.envelopes = keep
   if only then return out end
-  local zap = scaled(self, "electric", zap_level(self.zap_share, now))
+  if self.liquid then
+    local g = gain_of(gains, "liquids")
+    if g > 0 then
+      local a, b = liquid_wave(self.liquid, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
+  local zap = math.min(1, gain_of(gains, "electric") * zap_level(self.zap_share, now))
   if zap > out.ambient then out.ambient = zap end
   if self.zap_share and self.zap_share > 0.8 and zap * 0.5 > out.impulse then
     out.impulse = zap * 0.5
   end
   return out
+end
+
+-- prune + mix with the engine's own gains (one shared mix for every toy).
+function Engine:levels(now, only)
+  self:prune(now)
+  return self:mix(now, self.gain, only)
 end
 
 -- Drop everything: ambient levels and pending envelopes.
@@ -103,14 +134,14 @@ function Engine:clear()
   self.envelopes = {}
   self.next_beat = nil
   self.zap_share = nil
+  self.liquid = nil
 end
 
 -- Wand shot(s) this frame. power 0..1, count = projectiles fired.
 -- A short tick on the hits motor; multicasts hit a little harder.
 function Engine:shot(now, power, count)
   local peak = 0.35 + 0.45 * power + math.min(0.2, (count - 1) * 0.04)
-  peak = scaled(self, "shots", math.min(1, peak))
-  self:pulse(now, "impulse", peak, 0.01, 0.05, 0.08)
+  self:pulse(now, "impulse", peak, 0.01, 0.05, 0.08, nil, "shots")
 end
 
 -- Damage taken. share = damage as a share of max HP.
@@ -119,11 +150,11 @@ end
 function Engine:hit(now, share, explosive)
   local peak = 0.5 + share * 2.5
   if explosive then peak = peak + 0.2 end
-  peak = scaled(self, "damage", math.min(1, peak))
+  peak = math.min(1, peak)
   local decay = explosive and 0.9 or 0.35
-  self:pulse(now, "impulse", peak, 0.01, 0.12, decay)
+  self:pulse(now, "impulse", peak, 0.01, 0.12, decay, nil, "damage")
   if explosive or share >= 0.1 then
-    self:pulse(now, "ambient", peak * 0.8, 0.02, 0.1, decay + 0.3)
+    self:pulse(now, "ambient", peak * 0.8, 0.02, 0.1, decay + 0.3, nil, "damage")
   end
 end
 
@@ -149,16 +180,16 @@ function Engine:explosion(now, shake, radius, distance)
   local strength = shake_strength(shake, distance, 150 + 2 * (radius or 0))
   if strength < 0.03 then return end
   local size = math.min(1, shake / 40)
-  local peak = scaled(self, "explosions", math.min(1, 0.25 + 0.75 * strength))
-  if peak <= 0 then return end
+  local peak = math.min(1, 0.25 + 0.75 * strength)
+  local E = "explosions"
 
   local travel = 0.08 + 0.25 * (1 - math.min(1, strength))   -- seconds tip -> base
   -- the hit lands
-  self:pulse(now, "impulse", peak, 0.01, 0.05, travel + 0.15)
+  self:pulse(now, "impulse", peak, 0.01, 0.05, travel + 0.15, nil, E)
   -- and rolls down
   -- (big blasts end the roll sooner and let the rumble carry the tail)
   local roll_decay = (size >= 0.5) and 0.3 or (0.25 + size * 0.8)
-  self:pulse(now, "ambient", peak * 0.85, travel * 0.5, 0.06, roll_decay, travel * 0.5)
+  self:pulse(now, "ambient", peak * 0.85, travel * 0.5, 0.06, roll_decay, travel * 0.5, E)
 
   -- aftershock rumble for big blasts
   if size >= 0.5 then
@@ -167,16 +198,105 @@ function Engine:explosion(now, shake, radius, distance)
     for i = 1, swings do
       local amp = peak * 0.55 * (1 - i / (swings + 1))
       local channel = (i % 2 == 1) and "impulse" or "ambient"
-      self:pulse(now, channel, amp, 0.04, 0.04, period, travel + 0.15 + i * period)
+      self:pulse(now, channel, amp, 0.04, 0.04, period, travel + 0.15 + i * period, E)
     end
   end
+end
+
+-- An earthquake or another long screen shake (the game's scripted shakes, the
+-- Earthquake spell). size 0..1. A tremor that rocks between the motors: it
+-- swells in fast, then shakes for about 1 to 3 seconds, longer and harder for
+-- bigger quakes, and dies out.
+function Engine:quake(now, size)
+  size = math.max(0, math.min(1, size))
+  if size < 0.03 then return end
+  local E = "quakes"
+  local duration = 0.8 + 2.2 * size
+  local peak = 0.35 + 0.65 * size
+  -- a low rumble under it all on the steady motor
+  self:pulse(now, "ambient", peak * 0.6, 0.15, duration * 0.5, duration * 0.5, nil, E)
+  -- and tremors rocking between the motors
+  local period = 0.11 + 0.05 * (1 - size)
+  local t, i = 0, 0
+  while t < duration do
+    local fade = (t < 0.2) and (0.5 + 2.5 * t) or (1 - (t - 0.2) / (duration - 0.2) * 0.85)
+    local channel = (i % 2 == 0) and "impulse" or "ambient"
+    local jitter = 0.85 + 0.15 * math.sin(i * 2.7)
+    self:pulse(now, channel, peak * fade * jitter, 0.02, 0.03, period * 0.8, t, E)
+    t = t + period
+    i = i + 1
+  end
+end
+
+-- Minä landed after a fall. fall = pixels from the top of the jump, speed =
+-- downward speed (px/s) just before touching down. A short, low thud on the
+-- steady motor with a small kick on the hits motor; harder and longer for
+-- bigger drops. Landing on the bottom of a pool is cushioned.
+function Engine:land(now, fall, speed, in_liquid)
+  local size = math.max((fall - 14) / 180, (speed - 120) / 380)
+  size = math.max(0, math.min(1, size))
+  local peak = 0.3 + 0.7 * size
+  if in_liquid then peak = peak * 0.35 end
+  local E = "landing"
+  self:pulse(now, "ambient", peak, 0.005, 0.04 + 0.04 * size, 0.1 + 0.2 * size, nil, E)
+  self:pulse(now, "impulse", peak * 0.5, 0.005, 0.02, 0.06, nil, E)
+end
+
+-- Minä fell into a liquid. Softer than hitting the ground: the hit spreads in
+-- over a moment, then ripples rock between the motors and fade.
+function Engine:splash(now, speed)
+  local size = math.max(0, math.min(1, (speed - 120) / 380))
+  local peak = 0.25 + 0.55 * size
+  local E = "liquids"
+  self:pulse(now, "impulse", peak, 0.04, 0.05, 0.3, nil, E)
+  self:pulse(now, "ambient", peak * 0.8, 0.06, 0.05, 0.35, 0.02, E)
+  local t, a = 0.25, peak * 0.6
+  for i = 1, 3 do
+    local channel = (i % 2 == 1) and "impulse" or "ambient"
+    self:pulse(now, channel, a, 0.06, 0.02, 0.12, t, E)
+    t, a = t + 0.16, a * 0.65
+  end
+end
+
+-- Being in a liquid (nil = not): { depth = 0..1, submerged = bool,
+-- material = name }. Played as a slow wave rolling between the motors while
+-- it lasts (see liquid_wave).
+function Engine:set_liquid(liquid)
+  self.liquid = liquid
+end
+
+-- Thick liquids roll slower, fizzy or magical ones flicker on top.
+local THICK = { "oil", "blood", "slime", "swamp", "mud", "honey", "sand", "lava" }
+local FIZZY = { "acid", "poison", "alcohol", "magic", "pus", "urine", "soda", "material_confusion" }
+local function has_any(name, list)
+  if not name then return false end
+  for _, w in ipairs(list) do if name:find(w, 1, true) then return true end end
+  return false
+end
+
+-- Wave levels (steady motor, hits motor) at time `now`.
+liquid_wave = function(l, now)
+  local depth = l.depth or 0
+  if depth <= 0 then return 0, 0 end
+  local freq, base = 0.7, 0.12 + 0.2 * depth   -- wading: a gentle lapping
+  if l.submerged then freq, base = 0.35, 0.38 end -- under: deeper and slower
+  if has_any(l.material, THICK) then freq = freq * 0.6 end
+  local phase = now * freq * 2 * math.pi
+  local a = base * (0.55 + 0.45 * math.sin(phase))
+  local b = base * 0.6 * (0.55 + 0.45 * math.sin(phase + math.pi))
+  if l.submerged then b = b * 0.6 end              -- muffled
+  if has_any(l.material, FIZZY) then
+    local fizz = 0.06 * (0.5 + 0.5 * math.sin(now * 9 * 2 * math.pi))
+    a, b = a + fizz, b + fizz
+  end
+  return a, b
 end
 
 -- Someone else fired something that shakes the screen (camera_shake_when_shot).
 function Engine:shot_shake(now, shake, distance)
   local strength = math.min(1, shake / 20) / (1 + (distance / 200) ^ 2)
   if strength < 0.05 then return end
-  self:pulse(now, "impulse", scaled(self, "explosions", 0.2 + 0.5 * strength), 0.01, 0.04, 0.15)
+  self:pulse(now, "impulse", 0.2 + 0.5 * strength, 0.01, 0.04, 0.15, nil, "explosions")
 end
 
 -- Electrocution build-up, 0..1 from the held wand's charge (nil = none).
@@ -184,6 +304,16 @@ end
 -- charge approaches the zap.
 function Engine:set_electric_charge(share)
   self.zap_share = share
+end
+
+-- The zap itself: a fast, hard jolt through both motors, then two quick
+-- crackles on the hits motor as the discharge dies out.
+function Engine:zap(now)
+  local E = "electric"
+  self:pulse(now, "impulse", 1.0, 0.005, 0.12, 0.12, nil, E)
+  self:pulse(now, "ambient", 1.0, 0.005, 0.10, 0.18, nil, E)
+  self:pulse(now, "impulse", 0.65, 0.005, 0.03, 0.05, 0.30, E)
+  self:pulse(now, "impulse", 0.45, 0.005, 0.03, 0.05, 0.42, E)
 end
 
 zap_level = function(share, now)
@@ -197,8 +327,8 @@ end
 -- Minä's kick connected. what = 2 for a creature, 1 for an item or prop.
 -- A medium punch: quick rise, short hold, quick fall, on the hits motor.
 function Engine:kick(now, what)
-  local peak = scaled(self, "kicks", (what >= 2) and 0.65 or 0.5)
-  self:pulse(now, "impulse", peak, 0.02, 0.09, 0.12)
+  local peak = (what >= 2) and 0.65 or 0.5
+  self:pulse(now, "impulse", peak, 0.02, 0.09, 0.12, nil, "kicks")
 end
 
 -- UI and inventory actions: short clicks on the hits motor. Their strength is
@@ -214,19 +344,14 @@ local UI_PATTERNS = {
 function Engine:ui(now, what)
   local p = UI_PATTERNS[what]
   if not p then return end
-  local g = self.gain.ui or 0
-  if g <= 0 then return end
-  self:pulse(now, p[1], math.min(1, p[2] * g), p[3], p[4], p[5], nil, "ui")
+  self:pulse(now, p[1], p[2], p[3], p[4], p[5], nil, "ui")
 end
 
 -- Minä died: a slow, somber wave over about five seconds. A soft swell sinks
 -- through both motors, then echoes bounce between them, each one later,
 -- longer and quieter than the last, like a fading reverb.
 function Engine:death(now)
-  local g = self.gain.death
-  if g == nil then g = 1 end
-  if g <= 0 then return end
-  local function amp(a) return math.min(1, a * g) end
+  local function amp(a) return a end
   self:pulse(now, "ambient", amp(0.55), 0.45, 0.3, 1.3, 0, "death")
   self:pulse(now, "impulse", amp(0.45), 0.35, 0.2, 1.0, 0.05, "death")
   local t, period, a = 1.5, 0.45, 0.38
@@ -250,18 +375,19 @@ function Engine:heartbeat(now, hp_share, threshold)
   -- Faster and stronger the lower the health
   local urgency = 1 - hp_share / threshold
   local interval = 1.1 - 0.45 * urgency
-  local peak = scaled(self, "heartbeat", 0.35 + 0.3 * urgency)
-  self:pulse(now, "ambient", peak, 0.02, 0.08, 0.1)
-  self:pulse(now, "ambient", peak * 0.7, 0.02, 0.06, 0.12, 0.22)
+  local peak = 0.35 + 0.3 * urgency
+  self:pulse(now, "ambient", peak, 0.02, 0.08, 0.1, nil, "heartbeat")
+  self:pulse(now, "ambient", peak * 0.7, 0.02, 0.06, 0.12, 0.22, "heartbeat")
   self.next_beat = now + interval
 end
 
 -- Motor identification test: the ambient motor gives one long buzz, then the
 -- impulse motor gives two short ones.
-function Engine:motor_test(now)
-  self:pulse(now, "ambient", 0.6, 0.05, 0.8, 0.1)
-  self:pulse(now, "impulse", 0.6, 0.02, 0.15, 0.03, 1.4)
-  self:pulse(now, "impulse", 0.6, 0.02, 0.15, 0.03, 1.8)
+-- With `toy` set, only that toy feels it (the panel's per-toy Test button).
+function Engine:motor_test(now, toy)
+  self:pulse(now, "ambient", 0.6, 0.05, 0.8, 0.1, nil, nil, toy)
+  self:pulse(now, "impulse", 0.6, 0.02, 0.15, 0.03, 1.4, nil, toy)
+  self:pulse(now, "impulse", 0.6, 0.02, 0.15, 0.03, 1.8, nil, toy)
 end
 
 return M
