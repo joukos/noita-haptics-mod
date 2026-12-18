@@ -17,16 +17,19 @@ that number, so what you feel matches what you see.
 
 ## Quick start
 
-1. **Get the files.** Copy the `noita_haptics` folder into Noita's `mods`
-   folder, so you have `.../Noita/mods/noita_haptics/mod.xml`.
+1. **Get the files.** Download the zip from the latest release and unpack the
+   `noita_haptics` folder into Noita's `mods` folder, so you have
+   `.../Noita/mods/noita_haptics/mod.xml`.
    - Steam on Windows: `C:\Program Files (x86)\Steam\steamapps\common\Noita\mods\`
    - Steam on Linux: `~/.local/share/Steam/steamapps/common/Noita/mods/`
    - From a git clone, name the folder `noita_haptics`:
      `git clone <repo url> noita_haptics`
-2. **Add pollnet.** Download `pollnet.dll` (the **32-bit Windows** build,
-   version 1.x) from the [pollnet releases](https://github.com/probable-basilisk/pollnet/releases)
-   and put it in `mods/noita_haptics/bin/`. Use the same Windows DLL on Linux:
-   Noita runs as a Windows game under Proton.
+2. **Check for pollnet.** Release zips already include `bin/pollnet.dll`
+   ([pollnet](https://github.com/probable-basilisk/pollnet), MIT licensed). From
+   a git clone, download it yourself: the **32-bit Windows** build, version
+   1.x, from the [pollnet releases](https://github.com/probable-basilisk/pollnet/releases),
+   into `mods/noita_haptics/bin/`. Use the same Windows DLL on Linux: Noita
+   runs as a Windows game under Proton.
 3. **Start Intiface Central.** Connect your toy, then press **Start Server**.
    (Linux: Flathub `com.nonpolynomial.intiface_central` or AUR `intiface-central`.
    It also runs on your phone; see [Intiface on your phone](#intiface-on-your-phone).)
@@ -151,7 +154,9 @@ noticeable extra lag.
 ## Developing
 
 `luajit tests/run_tests.lua` (run from this folder) runs the mod against a fake
-Intiface server with stubbed Noita functions. No game or toy needed.
+Intiface server with stubbed Noita functions. No game or toy needed. GitHub
+Actions runs them on every push; pushing a tag like `v0.4.0` also builds the
+release zip, with pollnet bundled, and publishes it as a GitHub release.
 
 How it hears about things, in short: hook scripts on the player for shots and
 damage; a marker in the kick list for kicks; a watch on on-screen projectiles
