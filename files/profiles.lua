@@ -29,6 +29,8 @@ M.FIELDS = {
   { id = "hits",       kind = "motor", label = "Hits on motor" },
   -- Newer fields go last so older share codes still read (they just lack them).
   { id = "quakes",     kind = "gain",  label = "Earthquakes and big events", icon = "quake", column = 2.5 },
+  { id = "landing",    kind = "gain",  label = "Landing",        icon = "land", column = 3.5 },
+  { id = "liquids",    kind = "gain",  label = "Liquids: splash and waves", icon = "liquid", column = 3.6 },
 }
 -- Panel column order: fields with an icon, by `column` (default: list order).
 local BY_ID = {}

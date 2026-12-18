@@ -1049,7 +1049,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 20, "ten event cells per toy (" .. cells .. ")")
+check(cells == 24, "twelve event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -1250,6 +1250,81 @@ check(old and old.shots == 1 and old.quakes == nil, "an older code still reads")
 check(#profiles.encode(profiles.new():resolve("x", { shots = 1, explosions = 1, kicks = 1, damage = 1, heartbeat = 1, electric = 1, death = 1, ui = 0, idle = 0, all = 1, hits = 2, quakes = 1 })) == 4 + #profiles.FIELDS + 1, "new codes carry every value")
 local Pold = profiles.new("v1;Old toy=AAAAAAA62K2")
 check(Pold:get("Old toy", "ui", {}) == 0.3, "settings stored by the older version still load")
+
+-- 48. Landing: a thud sized by the fall, small hops ignored
+world.on_ground, world.vx, world.vy = true, 0, 0
+world.mLiquidCount, world.mAirAreWeInWater, world.mLiquidMaterialWeAreIn = 0, false, -1
+local base_first = EntityGetFirstComponent
+EntityGetFirstComponent = function(e, t)
+  if e == 1 and t == "CharacterDataComponent" then return 13 end
+  return base_first(e, t)
+end
+local base_get = ComponentGetValue2
+ComponentGetValue2 = function(c, field)
+  if c == 13 and field == "is_on_ground" then return world.on_ground end
+  if c == 13 and field == "mVelocity" then return world.vx, world.vy end
+  return base_get(c, field)
+end
+CellFactory_GetName = function(id) return ({ [3] = "water", [7] = "oil", [9] = "acid" })[id] or "" end
+frame(30)
+local function fall_from(height, speed)
+  world.on_ground = false
+  for i = 1, 20 do world.entities[1].y = -height * math.sin(i / 20 * math.pi / 2); world.vy = -100; frame(1) end
+  for i = 1, 20 do world.entities[1].y = -height * (1 - i / 20); world.vy = speed; frame(1) end
+  world.entities[1].y = 0
+  local start = #server.sent
+  world.on_ground = true; world.vy = 0
+  frame(30)
+  local a, b = 0, 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 0 then a = math.max(a, sc.Scalar) end
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then b = math.max(b, sc.Scalar) end
+    end
+  end
+  frame(30)
+  return a, b
+end
+local hop = fall_from(6, 60)
+check(hop == 0, "a small hop is no landing (" .. hop .. ")")
+local small = fall_from(40, 200)
+local big, big_hits = fall_from(300, 500)
+check(small > 0.2, "a 40 px drop thuds (" .. small .. ")")
+check(big >= 0.9 and big > small + 0.3, "a big drop thuds much harder (" .. big .. " vs " .. small .. ")")
+check(big_hits > 0 and big_hits < big, "with a smaller kick on the hits motor (" .. big_hits .. ")")
+
+-- 49. Liquids: splash, wave while in it, deeper when under
+local function levels_for(frames)
+  local start = #server.sent
+  frame(frames)
+  local lo, hi, hb = 1, 0, 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 0 then lo = math.min(lo, sc.Scalar); hi = math.max(hi, sc.Scalar) end
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then hb = math.max(hb, sc.Scalar) end
+    end
+  end
+  return lo, hi, hb
+end
+world.on_ground = false; world.vy = 300
+frame(5)
+world.mLiquidCount, world.mLiquidMaterialWeAreIn = 6, 3
+local _, splash_hi, splash_hits = levels_for(20)
+check(splash_hits >= 0.4, "falling into water splashes (" .. splash_hits .. ")")
+world.vy = 0
+frame(60)
+local lo, hi = levels_for(180)
+check(hi > 0.15 and hi - lo >= 0.1, "a slow wave rolls while wading (" .. lo .. " - " .. hi .. ")")
+world.mAirAreWeInWater = true
+frame(30)
+local _, under_hi = levels_for(240)
+check(under_hi > hi, "deeper with the head under (" .. under_hi .. " vs " .. hi .. ")")
+world.mAirAreWeInWater, world.mLiquidCount = false, 0
+frame(60)
+local _, out_hi = levels_for(60)
+check(out_hi == 0, "stops when out of the liquid (" .. out_hi .. ")")
+world.on_ground = true
+frame(30)
 
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))

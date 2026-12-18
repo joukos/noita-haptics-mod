@@ -1,4 +1,4 @@
-# Noita Haptics (milestone 4, build 5: per-toy settings)
+# Noita Haptics (milestone 4, build 7: per-toy settings, earthquakes, landing, liquids)
 
 Connects Noita to a Buttplug.io device through Intiface Central.
 
@@ -17,6 +17,23 @@ the mod uses it.
   the toy: lands on the hits motor, then rolls to the steady motor, faster for
   close blasts. Rockets and bigger leave a rumble that rocks back and forth
   between the motors and dies out.
+- **Earthquakes and big events**: a tremor that rocks between the motors for
+  the game's own long screen shakes: the Holy Mountain collapsing when you
+  anger the gods, meteor and other rains, boss attacks, the Sun, and the
+  Earthquake spell crumbling the ground on screen. It is sized by the strength
+  the game's script shakes the screen with, lessened with distance, and lasts
+  about 1 to 3 seconds. (The mod adds one line to the start of each vanilla
+  script that shakes the screen, to hear about it.)
+- **Landing**: a low thud on the "steady" motor when Minä lands, sized by how
+  far she fell (from the top of the jump) and how fast. Small hops don't count;
+  landing on the bottom of a pool is cushioned.
+- **Liquids**: falling into a liquid is a softer splash whose ripples rock
+  between the motors. While Minä is in a liquid, a slow wave rolls between the
+  motors, stronger the deeper she is; with her head under it turns into a
+  deeper, slower, muffled swell. Thick liquids (oil, blood, slime, mud...) roll
+  slower, and fizzy or magical ones (acid, poison, alcohol...) crackle on top.
+  The game says which liquid it is, though it notes that may not always be
+  accurate.
 - **Screen-shaking enemy shots**: an enemy firing something that shakes the
   screen (rockets and the like) gives a light kick.
 - **Kicks**: a medium punch on the "hits" motor when Minä's kick connects,
@@ -27,6 +44,7 @@ the mod uses it.
 - **Electrocution build-up**: holding a wand with Electric Charge in liquid.
   The buzz follows the game's own charge counter (`ElectricChargeComponent`
   charge vs. `charge_time_frames`) and flickers faster as the zap gets close.
+  The zap itself is a hard jolt on both motors.
   The status panel shows it as "zap 60%".
 - **Death**: a slow, somber wave over about five seconds: a soft swell sinks
   through both motors, then quieter and slower echoes bounce between them.
@@ -37,8 +55,8 @@ the mod uses it.
 - **Low health**: a heartbeat on the "steady" motor below 25% health, faster
   and stronger as health drops.
 
-Each one has its own strength slider in the mod settings. The material under Minä comes
-in a later milestone.
+Each one has its own strength slider in the mod settings, and its own column in
+the [Toys] panel.
 
 ## What you need
 
@@ -119,7 +137,8 @@ value for it in the [Toys] panel.
   Lower it if the toy keeps dropping its Bluetooth connection.
 - **Swap motors**: use this if the motor test shows the long buzz on the motor
   you'd rather have for hits.
-- **Strength per effect** (Wand shots, Explosions and screen shake, Kicks,
+- **Strength per effect** (Wand shots, Explosions and screen shake,
+  Earthquakes and big events, Kicks, Landing, Liquids,
   Damage taken, Low health heartbeat, Electrocution build-up, Death): 0% to 200%,
   0% turns the effect off.
 - **Keep feeling the world after death** (off by default): explosions and
@@ -158,6 +177,8 @@ Files:
 
 - `init.lua`: Noita callbacks, keys, settings, pause and death handling
 - `files/buttplug.lua`: Buttplug client (spec v3: handshake, device list, ScalarCmd, ping, reconnect)
+- `files/shake_hook.lua`: the line put in front of the game's screen-shaking scripts, and their list
+- `files/body_watch.lua`: watches Minä landing and being in liquids
 - `files/profiles.lua`: per-toy settings, their storage and share codes
 - `files/panel.lua`, `files/ui/`: the [Toys] panel and its icons
 - `files/clipboard.lua`: Windows clipboard through FFI, for share codes

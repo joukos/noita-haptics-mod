@@ -124,7 +124,7 @@ end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 462
+M.WIDTH = 504
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end

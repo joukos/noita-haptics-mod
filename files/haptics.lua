@@ -12,6 +12,7 @@ local Engine = {}
 Engine.__index = Engine
 
 local zap_level -- defined below
+local liquid_wave -- defined below
 
 function M.new()
   return setmetatable({
@@ -104,6 +105,15 @@ function Engine:mix(now, gains, only, toy)
     end
   end
   if only then return out end
+  if self.liquid then
+    local g = gain_of(gains, "liquids")
+    if g > 0 then
+      local a, b = liquid_wave(self.liquid, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
   local zap = math.min(1, gain_of(gains, "electric") * zap_level(self.zap_share, now))
   if zap > out.ambient then out.ambient = zap end
   if self.zap_share and self.zap_share > 0.8 and zap * 0.5 > out.impulse then
@@ -124,6 +134,7 @@ function Engine:clear()
   self.envelopes = {}
   self.next_beat = nil
   self.zap_share = nil
+  self.liquid = nil
 end
 
 -- Wand shot(s) this frame. power 0..1, count = projectiles fired.
@@ -215,6 +226,70 @@ function Engine:quake(now, size)
     t = t + period
     i = i + 1
   end
+end
+
+-- Minä landed after a fall. fall = pixels from the top of the jump, speed =
+-- downward speed (px/s) just before touching down. A short, low thud on the
+-- steady motor with a small kick on the hits motor; harder and longer for
+-- bigger drops. Landing on the bottom of a pool is cushioned.
+function Engine:land(now, fall, speed, in_liquid)
+  local size = math.max((fall - 14) / 180, (speed - 120) / 380)
+  size = math.max(0, math.min(1, size))
+  local peak = 0.3 + 0.7 * size
+  if in_liquid then peak = peak * 0.35 end
+  local E = "landing"
+  self:pulse(now, "ambient", peak, 0.005, 0.04 + 0.04 * size, 0.1 + 0.2 * size, nil, E)
+  self:pulse(now, "impulse", peak * 0.5, 0.005, 0.02, 0.06, nil, E)
+end
+
+-- Minä fell into a liquid. Softer than hitting the ground: the hit spreads in
+-- over a moment, then ripples rock between the motors and fade.
+function Engine:splash(now, speed)
+  local size = math.max(0, math.min(1, (speed - 120) / 380))
+  local peak = 0.25 + 0.55 * size
+  local E = "liquids"
+  self:pulse(now, "impulse", peak, 0.04, 0.05, 0.3, nil, E)
+  self:pulse(now, "ambient", peak * 0.8, 0.06, 0.05, 0.35, 0.02, E)
+  local t, a = 0.25, peak * 0.6
+  for i = 1, 3 do
+    local channel = (i % 2 == 1) and "impulse" or "ambient"
+    self:pulse(now, channel, a, 0.06, 0.02, 0.12, t, E)
+    t, a = t + 0.16, a * 0.65
+  end
+end
+
+-- Being in a liquid (nil = not): { depth = 0..1, submerged = bool,
+-- material = name }. Played as a slow wave rolling between the motors while
+-- it lasts (see liquid_wave).
+function Engine:set_liquid(liquid)
+  self.liquid = liquid
+end
+
+-- Thick liquids roll slower, fizzy or magical ones flicker on top.
+local THICK = { "oil", "blood", "slime", "swamp", "mud", "honey", "sand", "lava" }
+local FIZZY = { "acid", "poison", "alcohol", "magic", "pus", "urine", "soda", "material_confusion" }
+local function has_any(name, list)
+  if not name then return false end
+  for _, w in ipairs(list) do if name:find(w, 1, true) then return true end end
+  return false
+end
+
+-- Wave levels (steady motor, hits motor) at time `now`.
+liquid_wave = function(l, now)
+  local depth = l.depth or 0
+  if depth <= 0 then return 0, 0 end
+  local freq, base = 0.7, 0.12 + 0.2 * depth   -- wading: a gentle lapping
+  if l.submerged then freq, base = 0.35, 0.38 end -- under: deeper and slower
+  if has_any(l.material, THICK) then freq = freq * 0.6 end
+  local phase = now * freq * 2 * math.pi
+  local a = base * (0.55 + 0.45 * math.sin(phase))
+  local b = base * 0.6 * (0.55 + 0.45 * math.sin(phase + math.pi))
+  if l.submerged then b = b * 0.6 end              -- muffled
+  if has_any(l.material, FIZZY) then
+    local fizz = 0.06 * (0.5 + 0.5 * math.sin(now * 9 * 2 * math.pi))
+    a, b = a + fizz, b + fizz
+  end
+  return a, b
 end
 
 -- Someone else fired something that shakes the screen (camera_shake_when_shot).

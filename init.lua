@@ -85,6 +85,7 @@ local function setup()
   S.ui_watch = dofile_once(MOD_PATH .. "files/ui_watch.lua").new()
   S.world_watch = dofile_once(MOD_PATH .. "files/world_watch.lua")
   S.watch = S.world_watch.new()
+  S.body = dofile_once(MOD_PATH .. "files/body_watch.lua").new()
 
   local ok, net = pcall(pollnet_ffi.load, MOD_PATH .. "bin/pollnet.dll")
   if not ok then
@@ -113,7 +114,7 @@ local function read_settings(t)
   S.stop_on_pause = setting("stop_on_pause", true) and true or false
   S.show_panel = setting("status_outside_inventory", false) and true or false
   S.client:set_rate(tonumber(setting("update_rate", 10)) or 10)
-  for _, effect in ipairs({ "shots", "explosions", "quakes", "kicks", "damage", "heartbeat", "electric", "death" }) do
+  for _, effect in ipairs({ "shots", "explosions", "quakes", "kicks", "landing", "liquids", "damage", "heartbeat", "electric", "death" }) do
     local g = tonumber(setting("gain_" .. effect, 1)) or 1
     S.gains[effect] = g
     S.engine:set_gain(effect, g)
@@ -338,6 +339,22 @@ local function read_game_events(t)
   if player and t - (S.kick_hook_checked or -1) >= 1 then
     S.kick_hook_checked = t
     ensure_kick_hook(player)
+  end
+  for _, ev in ipairs(S.body:update(player)) do
+    if ev.type == "land" then
+      S.engine:land(t, ev.fall, ev.speed, ev.in_liquid)
+      debug_log("landed after %d px at %d px/s%s", ev.fall, ev.speed, ev.in_liquid and " (in liquid)" or "")
+    elseif ev.type == "splash" then
+      S.engine:splash(t, ev.speed)
+      debug_log("splash into %s at %d px/s", tostring(ev.material), ev.speed)
+    end
+  end
+  S.engine:set_liquid(S.body.liquid)
+  if S.debug and S.body.liquid then
+    local l = S.body.liquid
+    local desc = string.format("%s %.0f%%%s", tostring(l.material), l.depth * 100, l.submerged and " under" or "")
+    if desc ~= S.last_liquid_desc then debug_log("in liquid: %s", desc) end
+    S.last_liquid_desc = desc
   end
   local own_count, own_power = 0, 0
   for _, ev in ipairs(S.watch:update(t, player)) do
