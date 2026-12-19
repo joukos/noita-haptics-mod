@@ -1,6 +1,8 @@
-<p align="center"><img src="assets/logo.png" width="160" alt="Ylialkemisti holding two wands, blushing"></p>
+<p align="center"><img src="assets/logo.png" width="160" alt="Ylialkemisti holding a wand and a Sädekivi, blushing"></p>
 
-# Noita Haptics
+# Spells to Pleasure
+
+*Feel the power inside you.*
 
 A Noita mod for [Buttplug.io](https://buttplug.io/): your toys react to what
 happens in the game. Wand shots tick, explosions roll through the toy, the
@@ -22,12 +24,14 @@ that number, so what you feel matches what you see.
 ## Quick start
 
 1. **Get the files.** Download the zip from the latest release and unpack the
-   `noita_haptics` folder into Noita's `mods` folder, so you have
-   `.../Noita/mods/noita_haptics/mod.xml`.
+   `spells_to_pleasure` folder into Noita's `mods` folder, so you have
+   `.../Noita/mods/spells_to_pleasure/mod.xml`.
    - Steam on Windows: `C:\Program Files (x86)\Steam\steamapps\common\Noita\mods\`
    - Steam on Linux: `~/.local/share/Steam/steamapps/common/Noita/mods/`
-   - From a git clone, name the folder `noita_haptics`:
-     `git clone <repo url> noita_haptics`
+   - From a git clone, name the folder `spells_to_pleasure`:
+     `git clone <repo url> spells_to_pleasure`
+   - Updating from a version called Noita Haptics: delete the old
+     `noita_haptics` folder. The first start copies its settings over.
 2. **pollnet is included.** The mod talks to Intiface through
    [pollnet](https://github.com/probable-basilisk/pollnet) (MIT licensed); its
    32-bit Windows DLL ships in `bin/pollnet.dll`. The same DLL works on Linux,
@@ -36,7 +40,7 @@ that number, so what you feel matches what you see.
    (Linux: Flathub `com.nonpolynomial.intiface_central` or AUR `intiface-central`.
    It also runs on your phone; see [Intiface on your phone](#intiface-on-your-phone).)
 4. **Enable the mod.** In Noita's **Mods** menu, set **Unsafe mods** to
-   **Allowed** (the mod needs it to talk to Intiface), enable **Noita Haptics**,
+   **Allowed** (the mod needs it to talk to Intiface), enable **Spells to Pleasure**,
    accept the prompt, and restart if asked.
 5. **Play.** Messages in the bottom-left corner tell you when Intiface and the
    toy are connected. Press **Home** to feel a test buzz.
@@ -45,17 +49,18 @@ that number, so what you feel matches what you see.
 
 | Event | How it feels |
 | ----- | ------------ |
-| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. |
+| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. Lightning bolts crack hard through both motors, with a short roll of thunder after. Tentacle spells uncoil, snap and writhe. |
 | Explosions | Anything that explodes on screen, yours or not, sized by the game's own screen shake and its distance. It lands on one motor and rolls to the other; rockets and bigger leave a rumble rocking between them. |
-| Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. |
+| Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. A low, grinding churn while a black hole is eating through the world on screen, and smooth outward swells while a white hole pushes it away. |
 | Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. With the Telekinetic Kick perk: a soft swell when an object lifts, and a whoosh when it's thrown. |
 | Landing | A low thud sized by how far Minä fell. Small hops don't count. |
 | Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. |
 | Damage | A spike sized by how much health the hit took. |
 | Low health | A heartbeat below 25% health, faster as it drops. |
-| Electrocution | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. |
+| Electricity | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. Near a plasma beam, yours or the world's: a hot sizzle that rises sharply as you get closer to the beam. |
+| Gold | A short, bright "ba-ding" when you pick up gold, a bit brighter for big nuggets. A stream of pickups bings a few times a second at most, and softer while it lasts. |
 | Death | A slow, somber wave of fading echoes. |
-| Inventory clicks | Optional, off by default: short clicks when you open the inventory, move spells or switch wands. Nice for letting spectators feel your wand building. |
+| Inventory clicks | Optional, off by default (turn it up per toy in the [Toys] panel): short clicks when you open the inventory, move spells or switch wands. Nice for letting spectators feel your wand building. |
 | Screen-shaking enemy shots | A light kick when an enemy fires a rocket or the like. |
 
 Toys with two motors split the work: one plays the steady feel (rumbles,
@@ -79,15 +84,21 @@ closes.
 
 ## Per-toy settings
 
-Open the inventory and click **[Toys]**. You get one row per toy and one
-column per kind of event (hover an icon to see its name):
+This is where you set how strong each kind of event is. Open the inventory
+and click **[Toys]**. You get one row per toy and one column per kind of
+event (hover an icon to see its name):
 
 - **Cells**: left click +10%, right click -10%. Shift+left click turns the
-  effect off for that toy, and back on. Shift+right click makes it follow the
-  Mod Settings again. White numbers are set for that toy, grey ones come from
-  the Mod Settings, and "-" means off.
+  effect off for that toy, and back on. Shift+right click puts it back to the
+  default. White numbers are set for that toy, grey ones are the defaults
+  (100% for events; inventory clicks and the idle hum start off), and "-"
+  means off.
 - **All**: the toy's overall strength, on top of Maximum intensity.
 - **Hits on**: which motor plays the short hits, on toys with two motors.
+  If the Home test shows the long buzz on the motor you'd rather have for
+  hits, switch it here.
+- The clicks column is **inventory clicks**, and the last one is the **idle
+  hum**, a gentle constant buzz while playing.
 - **[Test]**: buzzes only that toy, so you can tell the rows apart.
 - The small bars left of each name show what its motors are doing right now.
 
@@ -98,12 +109,12 @@ kept.
 **Sharing settings:** click a toy's name to pick it, then **[Copy code]** puts
 its settings on the clipboard as a short code like `NH1-AAAAAAA62K2K`. To use
 someone's code, copy it, pick your toy and click **[Paste code]**. **[Reset]**
-makes the picked toy follow the Mod Settings again.
+puts the picked toy back to the defaults.
 
 ## Mod settings
 
-Under **Mods > Mod settings**. These are the defaults for every toy; a toy
-follows them unless you change a value for it in the [Toys] panel.
+Under **Mods > Mod settings**. These apply to every toy; event strengths are
+per toy, in the [Toys] panel above.
 
 - **Intiface address**: where Intiface's server is. Leave it as
   `ws://127.0.0.1:12345` when Intiface runs on the same computer; set it to
@@ -111,17 +122,10 @@ follows them unless you change a value for it in the [Toys] panel.
 - **Maximum intensity**: a hard cap on everything the mod sends. Default 60%.
 - **Updates per second**: how often toys get new commands (default 10). Lower
   it if a toy keeps dropping its Bluetooth connection.
-- **Swap motors**: if the test buzz shows the long buzz on the motor you'd
-  rather have for hits.
-- **Strength per effect**, 0% to 200% (0% turns it off): Wand shots,
-  Explosions and screen shake, Earthquakes and big events, Kicks, Landing,
-  Liquids, Damage taken, Low health heartbeat, Electrocution, Death.
-- **UI and inventory clicks** (on/off) and **UI click strength** (0 to 100%).
 - **Keep feeling the world after death**: explosions and screen-shaking shots
   keep coming through behind the game-over screen.
 - **Smoothing: ramp-up** (0 to 1 s) and **fade-out** (0 to 2 s): glide between
   levels instead of jumping. Stopping and pausing still cut off at once.
-- **Idle level** (0 to 30%): a gentle constant buzz while playing.
 - **Same on both motors**: drive both motors with everything.
 - **Stop when paused**, **Status line outside the inventory**.
 - **Log events**: writes every event to `haptics_log.txt`, for troubleshooting.
@@ -152,12 +156,12 @@ noticeable extra lag.
   or lower **Updates per second**. When a toy drops, the mod asks Intiface to
   look for it again, so it comes back without restarting anything.
 - Every Haptics message also goes to `haptics_log.txt` in the mod's folder
-  (`Noita/mods/noita_haptics/`).
+  (`Noita/mods/spells_to_pleasure/`).
 
 ## Reporting problems
 
 Open an issue with what happened, your setup (Windows or Linux, toy, where
-Intiface runs) and `mods/noita_haptics/haptics_log.txt`, written with
+Intiface runs) and `mods/spells_to_pleasure/haptics_log.txt`, written with
 **Log events** turned on. The issue form asks for all of it.
 
 Note: the mod can't go on the Steam Workshop. It needs unsafe mods to talk to
@@ -176,14 +180,14 @@ How it hears about things, in short: hook scripts on the player for shots and
 damage; a marker in the kick list for kicks; a watch on on-screen projectiles
 and explosive props for explosions; one line in front of each vanilla script
 that shakes the screen for earthquakes; and Minä's own components for landing,
-liquids and the wand's electric charge.
+liquids, gold and the wand's electric charge.
 
 Files:
 
 - `init.lua`: Noita callbacks, keys, settings, pause and death handling
 - `files/buttplug.lua`: Buttplug client (spec v3: handshake, device list, ScalarCmd, ping, reconnect)
 - `files/haptics.lua`: the vibration engine: two channels, envelopes and every effect's pattern
-- `files/world_watch.lua`: on-screen explosives, screen-shaking shots, the Earthquake spell, the wand's electric charge
+- `files/world_watch.lua`: on-screen explosives, screen-shaking shots, the Earthquake spell, black and white holes, plasma beams, the wand's electric charge
 - `files/body_watch.lua`: Minä landing and being in liquids
 - `files/shake_hook.lua`: the line put in front of the game's screen-shaking scripts, and their list
 - `files/kick_marker.xml`, `files/kick_marker.lua`: spawned by the game at the kick point; checks what the kick hit
@@ -202,8 +206,8 @@ The mod's code is MIT licensed, see [LICENSE](LICENSE). `bin/pollnet.dll` is
 ([bin/pollnet_LICENSE.txt](bin/pollnet_LICENSE.txt)).
 
 The logo and social preview in `assets/` are edited from Noita's own sprites
-(the Ylialkemisti and two wands), which belong to Nolla Games. They are not
+(the Ylialkemisti, a wand and the Sädekivi), which belong to Nolla Games. They are not
 covered by the MIT license.
 
-Noita Haptics is an unofficial fan mod. It is not made, endorsed or supported
-by Nolla Games. Noita and its art belong to Nolla Games.
+Spells to Pleasure is an unofficial fan mod. It is not made, endorsed or
+supported by Nolla Games. Noita and its art belong to Nolla Games.

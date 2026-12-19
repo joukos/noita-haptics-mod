@@ -35,8 +35,8 @@ if best < 1 and PhysicsBodyIDQueryBodies then
 end
 
 if best > 0 then
-  local prev = tonumber(GlobalsGetValue("noita_haptics_kick", "0")) or 0
-  if best > prev then GlobalsSetValue("noita_haptics_kick", tostring(best)) end
+  local prev = tonumber(GlobalsGetValue("spells_to_pleasure_kick", "0")) or 0
+  if best > prev then GlobalsSetValue("spells_to_pleasure_kick", tostring(best)) end
 end
 
 EntityKill(marker)

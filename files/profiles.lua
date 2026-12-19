@@ -2,8 +2,8 @@
 -- and which motor plays the hits.
 --
 -- A toy only stores the values someone changed in the panel. Everything else
--- follows the Mod Settings, so those keep working as the defaults for every
--- toy and for toys seen for the first time.
+-- follows the built-in defaults (init.lua), which toys seen for the first
+-- time start with.
 --
 -- Settings travel as a short share code such as NH1-AAAAAAA62K2K: the
 -- letters after "NH1-" are the values in FIELDS order, then a check letter.
@@ -21,7 +21,7 @@ M.FIELDS = {
   { id = "kicks",      kind = "gain",  label = "Kicks",          icon = "kick" },
   { id = "damage",     kind = "gain",  label = "Damage taken",   icon = "hurt" },
   { id = "heartbeat",  kind = "gain",  label = "Low health heartbeat", icon = "beat" },
-  { id = "electric",   kind = "gain",  label = "Electric charge and zap", icon = "zap" },
+  { id = "electric",   kind = "gain",  label = "Electricity: charge, zap, plasma beams", icon = "zap" },
   { id = "death",      kind = "gain",  label = "Death wave",     icon = "death" },
   { id = "ui",         kind = "level", label = "Inventory clicks", icon = "ui", step = 0.05, max = 1 },
   { id = "idle",       kind = "level", label = "Idle hum",       icon = "idle", step = 0.02, max = 0.3 },
@@ -31,6 +31,7 @@ M.FIELDS = {
   { id = "quakes",     kind = "gain",  label = "Earthquakes and big events", icon = "quake", column = 2.5 },
   { id = "landing",    kind = "gain",  label = "Landing",        icon = "land", column = 3.5 },
   { id = "liquids",    kind = "gain",  label = "Liquids: splash and waves", icon = "liquid", column = 3.6 },
+  { id = "gold",       kind = "gain",  label = "Gold pickups",   icon = "gold", column = 6.5 },
 }
 -- Panel column order: fields with an icon, by `column` (default: list order).
 local BY_ID = {}
@@ -118,14 +119,14 @@ function Profiles:known()
 end
 
 -- value, true when the toy has its own value for the field;
--- defaults[field], false when it follows the Mod Settings.
+-- defaults[field], false when it follows the defaults.
 function Profiles:get(key, field, defaults)
   local t = self.toys[key]
   if t and t[field] ~= nil then return t[field], true end
   return defaults[field], false
 end
 
--- Set one value (nil = follow the Mod Settings again).
+-- Set one value (nil = follow the default again).
 function Profiles:set(key, field, value)
   local f = BY_ID[field]
   if not f then return end
@@ -164,7 +165,7 @@ function Profiles:toggle_off(key, field, defaults)
   end
 end
 
--- Forget a toy's own values: it follows the Mod Settings again.
+-- Forget a toy's own values: it follows the defaults again.
 function Profiles:reset(key)
   self.toys[key] = nil
   self.last_on[key] = nil
@@ -175,6 +176,35 @@ function Profiles:resolve(key, defaults)
   local out = {}
   for _, f in ipairs(M.FIELDS) do out[f.id] = (self:get(key, f.id, defaults)) end
   return out
+end
+
+-- Older versions also had the levels in Mod Settings, as the defaults for
+-- every toy. Copy any that someone changed into each known toy that doesn't
+-- have its own value for it. get(name) reads an old setting (nil = unset).
+-- Returns how many values were copied.
+function M.move_old_settings(profiles, get, defaults)
+  local old = {}
+  for _, f in ipairs(M.FIELDS) do
+    if f.kind == "gain" then
+      local v = tonumber(get("gain_" .. f.id))
+      if v and v ~= defaults[f.id] then old[f.id] = v end
+    end
+  end
+  if get("ui_feedback") == true then old.ui = tonumber(get("ui_intensity")) or 0.3 end
+  local idle = tonumber(get("idle_level"))
+  if idle and idle > 0 then old.idle = idle end
+  if get("swap_motors") == true then old.hits = 1 end
+  local count = 0
+  for _, key in ipairs(profiles:known()) do
+    for field, v in pairs(old) do
+      local _, own = profiles:get(key, field, defaults)
+      if not own then
+        profiles:set(key, field, v)
+        count = count + 1
+      end
+    end
+  end
+  return count
 end
 
 -- Share codes ------------------------------------------------------------
@@ -195,7 +225,7 @@ function M.decode(text)
   if type(text) ~= "string" then return nil, "no text" end
   local s = text:upper():gsub("%s", "")
   local body = s:match("NH1%-(%w+)")
-  if not body then return nil, "not a Noita Haptics code" end
+  if not body then return nil, "not a Spells to Pleasure code" end
   -- The first code version had 11 fields; later ones add fields at the end.
   if #body < 12 then return nil, "the code is too short" end
   if #body > #M.FIELDS + 1 then body = body:sub(1, #M.FIELDS + 1) end
@@ -217,7 +247,7 @@ function M.decode(text)
 end
 
 -- Give a toy every value from a code (values an older code lacks follow the
--- Mod Settings).
+-- defaults).
 function Profiles:apply(key, values)
   for _, f in ipairs(M.FIELDS) do self:set(key, f.id, values[f.id]) end
 end

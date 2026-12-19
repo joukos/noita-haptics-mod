@@ -1,4 +1,4 @@
--- Noita Haptics: turns what happens in Noita into vibration through Intiface.
+-- Spells to Pleasure: turns what happens in Noita into vibration through Intiface.
 --
 -- Status line in the bottom-right corner while the inventory is open, with
 -- [Toys] to open the per-toy settings panel (files/panel.lua).
@@ -6,7 +6,7 @@
 --               buzzes on the "hits" motor)
 --        End  = panic: stop everything and mute until Home is pressed again
 
-local MOD_ID = "noita_haptics"
+local MOD_ID = "spells_to_pleasure"
 local MOD_PATH = "mods/" .. MOD_ID .. "/"
 
 -- Noita doesn't always pass mod output on to logger.txt, so every Haptics
@@ -38,6 +38,40 @@ local function setting(name, default)
   return v
 end
 
+-- Before the rename the mod's id was noita_haptics, and Noita keeps settings
+-- under the mod's id. Copy them over once, so the toys and Mod Settings stay
+-- as they were. The settings menu shows the "next" value and writes it back
+-- when the game starts, so set that one as well.
+local OLD_ID = "noita_haptics"
+local OLD_KEYS = {
+  -- in Mod Settings
+  "server_url", "max_intensity", "update_rate", "after_death", "smooth_rise",
+  "smooth_fall", "combine_motors", "status_outside_inventory", "debug_log",
+  "stop_on_pause",
+  -- kept by the mod itself
+  "toys", "levels_moved",
+  -- older Mod Settings, still read once by move_old_settings
+  "swap_motors", "ui_feedback", "ui_intensity", "idle_level",
+}
+
+local function move_from_old_id(gain_ids)
+  if not ModSettingSet or setting("moved_from_old_id", false) then return 0 end
+  local keys = {}
+  for _, k in ipairs(OLD_KEYS) do keys[#keys + 1] = k end
+  for _, id in ipairs(gain_ids or {}) do keys[#keys + 1] = "gain_" .. id end
+  local count = 0
+  for _, k in ipairs(keys) do
+    local v = ModSettingGet(OLD_ID .. "." .. k)
+    if v ~= nil then
+      ModSettingSet(MOD_ID .. "." .. k, v)
+      if ModSettingSetNextValue then ModSettingSetNextValue(MOD_ID .. "." .. k, v, false) end
+      count = count + 1
+    end
+  end
+  ModSettingSet(MOD_ID .. ".moved_from_old_id", true)
+  return count
+end
+
 -- Scripted screen shakes (earthquakes, rains, bosses): hook the game's scripts
 -- now, because their files can only be changed while mods load.
 do
@@ -64,14 +98,16 @@ local haptics_state = {
   swap = false,
   stop_on_pause = true,
   show_panel = false,
-  gains = {},
   rise = 0,
   fall = 0,
   idle = 0,
   combine = false,
   hp_share = 1,
   hp_checked = -1,
-  defaults = {},       -- per-toy values from the Mod Settings
+  -- What every toy uses until it's changed for that toy in the [Toys] panel.
+  defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1,
+               ui = 0, idle = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
 }
@@ -101,7 +137,25 @@ local function setup()
   local haptics = dofile_once(MOD_PATH .. "files/haptics.lua")
   smoother = dofile_once(MOD_PATH .. "files/smoother.lua")
   S.profiles_mod = dofile_once(MOD_PATH .. "files/profiles.lua")
-  S.profiles = S.profiles_mod.new(setting("toys", nil))
+  do
+    local gain_ids = {}
+    for _, f in ipairs(S.profiles_mod.FIELDS) do
+      if f.kind == "gain" then gain_ids[#gain_ids + 1] = f.id end
+    end
+    local moved = move_from_old_id(gain_ids)
+    if moved > 0 then print("Haptics: copied " .. moved .. " settings from the old noita_haptics name") end
+  end
+  S.profiles =S.profiles_mod.new(setting("toys", nil))
+  -- Older versions had these levels in Mod Settings too. Give their values
+  -- to the toys already known, once, so nobody's setup changes.
+  if not setting("levels_moved", false) then
+    local moved = S.profiles_mod.move_old_settings(S.profiles, function(name) return setting(name, nil) end, S.defaults)
+    if moved > 0 then
+      print("Haptics: moved " .. moved .. " levels from Mod Settings into the toys' own settings")
+      if ModSettingSet then ModSettingSet(MOD_ID .. ".toys", S.profiles:serialize()) end
+    end
+    if ModSettingSet then ModSettingSet(MOD_ID .. ".levels_moved", true) end
+  end
   S.panel = dofile_once(MOD_PATH .. "files/panel.lua")
   S.panel.setup(S.profiles_mod)
   S.clipboard = dofile_once(MOD_PATH .. "files/clipboard.lua")
@@ -124,7 +178,7 @@ local function setup()
     json = json,
     socket = net.new_socket(),
     url = setting("server_url", "ws://127.0.0.1:12345"),
-    client_name = "Noita Haptics",
+    client_name = "Spells to Pleasure",
     log = log,
   })
 end
@@ -133,30 +187,16 @@ local function read_settings(t)
   if t - S.settings_checked < 1 then return end
   S.settings_checked = t
   S.max_intensity = tonumber(setting("max_intensity", 0.6)) or 0.6
-  S.swap = setting("swap_motors", false) and true or false
   S.stop_on_pause = setting("stop_on_pause", true) and true or false
   S.show_panel = setting("status_outside_inventory", false) and true or false
   S.client:set_rate(tonumber(setting("update_rate", 10)) or 10)
-  for _, effect in ipairs({ "shots", "explosions", "quakes", "kicks", "landing", "liquids", "damage", "heartbeat", "electric", "death" }) do
-    local g = tonumber(setting("gain_" .. effect, 1)) or 1
-    S.gains[effect] = g
-    S.engine:set_gain(effect, g)
-  end
   S.rise = tonumber(setting("smooth_rise", 0)) or 0
   S.fall = tonumber(setting("smooth_fall", 0)) or 0
   S.engine:set_hold_extra(S.rise)
-  S.idle = tonumber(setting("idle_level", 0)) or 0
   S.combine = setting("combine_motors", false) and true or false
   S.after_death = setting("after_death", false) and true or false
   S.debug = setting("debug_log", false) and true or false
-  local ui_on = setting("ui_feedback", false) and true or false
-  local ui_level = ui_on and (tonumber(setting("ui_intensity", 0.3)) or 0.3) or 0
-  S.engine:set_gain("ui", ui_level)
-  -- What every toy uses unless changed for it in the panel.
-  local d = {}
-  for effect, g in pairs(S.gains) do d[effect] = g end
-  d.ui, d.idle, d.all, d.hits = ui_level, S.idle, 1, S.swap and 1 or 2
-  S.defaults = d
+  S.engine:set_gain("ui", S.defaults.ui)
 end
 
 local function save_profiles()
@@ -319,6 +359,19 @@ local function ensure_kick_hook(player)
 end
 
 -- Hook scripts run in their own Lua states and report through globals.
+-- The player's gold, or nil. WalletComponent.money is a 64-bit number; if
+-- the newer getter can't read it, the older one gives it as a string.
+local function read_money(player)
+  local wallet = player and EntityGetFirstComponent(player, "WalletComponent")
+  if not wallet then return nil end
+  local ok, v = pcall(ComponentGetValue2, wallet, "money")
+  if ok and tonumber(v) then return tonumber(v) end
+  if ComponentGetValue then
+    ok, v = pcall(ComponentGetValue, wallet, "money")
+    if ok then return tonumber(v) end
+  end
+end
+
 local function take_global(name)
   local v = tonumber(GlobalsGetValue(name, "0")) or 0
   if v ~= 0 then GlobalsSetValue(name, "0") end
@@ -357,12 +410,14 @@ local function wand_just_fired(player)
 end
 
 local function read_game_events(t)
-  local shots = take_global("noita_haptics_shot_count")
-  local shot_power = take_global("noita_haptics_shot_power")
-  local hit = take_global("noita_haptics_hit")
-  local explosive = take_global("noita_haptics_hit_explosion") > 0
-  local kick = take_global("noita_haptics_kick")
-  local quake = take_global("noita_haptics_quake")
+  local shots = take_global("spells_to_pleasure_shot_count")
+  local shot_power = take_global("spells_to_pleasure_shot_power")
+  local lightning = take_global("spells_to_pleasure_shot_lightning") > 0
+  local tentacle = take_global("spells_to_pleasure_shot_tentacle") > 0
+  local hit = take_global("spells_to_pleasure_hit")
+  local explosive = take_global("spells_to_pleasure_hit_explosion") > 0
+  local kick = take_global("spells_to_pleasure_kick")
+  local quake = take_global("spells_to_pleasure_quake")
 
   if S.muted then return end
   local fired = wand_just_fired(player_entity())
@@ -374,6 +429,14 @@ local function read_game_events(t)
     S.engine:shot(t, shot_power, shots)
     S.last_hook_shot = t
     debug_log("shot x%d power %.2f (hook)", shots, shot_power)
+    if lightning then
+      S.engine:lightning(t, 1)
+      debug_log("lightning bolt")
+    end
+    if tentacle then
+      S.engine:tentacle(t)
+      debug_log("tentacle")
+    end
   end
   if hit > 0 then
     S.engine:hit(t, hit, explosive)
@@ -425,6 +488,16 @@ local function read_game_events(t)
     end
   end
   S.engine:set_liquid(S.body.liquid)
+  -- Gold: the wallet going up is a pickup. Read the wallet afresh for each
+  -- player entity, so respawning or a new game never counts as a pickup.
+  local money = read_money(player)
+  if money then
+    if S.money and S.money_player == player and money > S.money then
+      local amount = money - S.money
+      if S.engine:gold(t, amount) then debug_log("gold +%d", amount) end
+    end
+    S.money, S.money_player = money, player
+  end
   if S.debug and S.body.liquid then
     local l = S.body.liquid
     local desc = string.format("%s %.0f%%%s", tostring(l.material), l.depth * 100, l.submerged and " under" or "")
@@ -432,14 +505,20 @@ local function read_game_events(t)
     S.last_liquid_desc = desc
   end
   local own_count, own_power = 0, 0
+  S.watch.report_files = S.debug
   for _, ev in ipairs(S.watch:update(t, player)) do
-    if ev.type == "explosion" then
+    if ev.type == "new_file" then
+      debug_log("first seen: %s%s", ev.file, ev.black_hole and (" (" .. (ev.hole_kind or "black") .. " hole)") or "")
+    elseif ev.type == "explosion" then
       S.engine:explosion(t, ev.shake, ev.radius, ev.distance)
       debug_log("explosion shake %.1f radius %d at %d px", ev.shake, ev.radius or 0, ev.distance)
     elseif ev.type == "quake" then
       -- the Earthquake spell: sized like an oil barrel blast at that distance
       S.engine:quake(t, S.haptics.shake_strength(30, ev.distance, 300))
       debug_log("earthquake spell at %d px", ev.distance)
+    elseif ev.type == "lightning" then
+      S.engine:lightning(t, 0.8 / (1 + (ev.distance / 250) ^ 2))
+      debug_log("lightning by another at %d px", ev.distance)
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)
@@ -447,6 +526,28 @@ local function read_game_events(t)
       own_count = own_count + 1
       if ev.power > own_power then own_power = ev.power end
     end
+  end
+  S.engine:set_black_hole(S.watch.black_hole)
+  S.engine:set_white_hole(S.watch.white_hole)
+  S.engine:set_plasma(S.watch.plasma)
+  if S.debug then
+    local near = S.watch.plasma >= 0.1
+    if near ~= (S.plasma_near or false) then
+      debug_log(near and "plasma beam near (%.2f)" or "plasma beam gone", S.watch.plasma)
+    end
+    S.plasma_near = near
+  end
+  if S.debug then
+    local on = S.watch.black_hole > 0
+    if on ~= (S.black_hole_on or false) then
+      debug_log(on and "black hole on screen (%.2f)" or "black hole gone", S.watch.black_hole)
+    end
+    S.black_hole_on = on
+    local white = S.watch.white_hole > 0
+    if white ~= (S.white_hole_on or false) then
+      debug_log(white and "white hole on screen (%.2f)" or "white hole gone", S.watch.white_hole)
+    end
+    S.white_hole_on = white
   end
   -- Backup for shots the shot hook did not report (seen as new projectiles
   -- from Minä on screen). Skipped when the hook just reported a shot.
@@ -575,7 +676,7 @@ function OnPausedChanged(is_paused, is_inventory_pause)
   S.inventory_pause = is_inventory_pause and true or false
 end
 
-local HOOK_TAG = "noita_haptics_hook"
+local HOOK_TAG = "spells_to_pleasure_hook"
 
 function OnPlayerSpawned(player)
   S.dead = false

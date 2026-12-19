@@ -2,18 +2,18 @@
 -- open. One row per toy, one column per kind of event.
 --
 -- Cells: left click +1 step, right click -1 step, Shift+left click off / back
--- on, Shift+right click back to the Mod Settings value.
+-- on, Shift+right click back to the default.
 --
 -- draw(gui, ctx) returns true when the panel should close. ctx:
 --   toys      connected toys: { key=, motors=, live={0..1 per motor} }
 --   profiles  files/profiles.lua object (changed in place)
---   defaults  values from the Mod Settings
+--   defaults  the built-in values every toy starts with
 --   status    connection text for the title row
 --   shift     Shift is held
 --   message   short text for the footer (optional)
 --   on_test(key), on_copy(key), on_paste(key), on_changed()
 
-local MOD_PATH = "mods/noita_haptics/"
+local MOD_PATH = "mods/spells_to_pleasure/"
 local PX = MOD_PATH .. "files/ui/px.png"
 local CELL = MOD_PATH .. "files/ui/cell.png"
 local ICONS = MOD_PATH .. "files/ui/icons/"
@@ -75,7 +75,7 @@ local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
 
 local function describe(f, v, own)
   local value = (not v or v <= 0) and "off" or (percent(v) .. "%")
-  local from = own and "set for this toy" or "from Mod Settings"
+  local from = own and "set for this toy" or "default"
   local how
   if f.kind == "gain" then
     how = "100% = normal strength, 200% = double."
@@ -84,7 +84,7 @@ local function describe(f, v, own)
   end
   return f.label .. ": " .. value .. " (" .. from .. ")",
     how .. "\nLeft click: +" .. percent(f.step) .. "%   Right click: -" .. percent(f.step) .. "%"
-    .. "\nShift+left click: off / back on   Shift+right click: use Mod Settings"
+    .. "\nShift+left click: off / back on   Shift+right click: back to default"
 end
 
 -- One value cell. Returns true if the value changed.
@@ -125,12 +125,12 @@ end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 504
+M.WIDTH = 525
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end
   id = 0
-  if GuiIdPushString then GuiIdPushString(gui, "noita_haptics_panel") end
+  if GuiIdPushString then GuiIdPushString(gui, "spells_to_pleasure_panel") end
   local P = ctx.profiles
   local sw, sh = GuiGetScreenDimensions(gui)
 
@@ -158,7 +158,7 @@ function M.draw(gui, ctx)
   end
 
   local close = false
-  text(gui, x0 + 4, y0 + 2, "Noita Haptics: toys", 0.94, 0.78, 0.43)
+  text(gui, x0 + 4, y0 + 2, "Spells to Pleasure: toys", 0.94, 0.78, 0.43)
   text(gui, x0 + W - 150, y0 + 2, ctx.status or "", 0.47, 0.82, 0.47)
   if button(gui, x0 + W - 14, y0 + 2, "[x]") then close = true end
   tooltip(gui, "Close", "The panel also closes with the inventory.")
@@ -280,7 +280,7 @@ function M.draw(gui, ctx)
     P:reset(M.selected)
     changed = true
   end
-  tooltip(gui, "Reset", "The picked toy follows the Mod Settings again.")
+  tooltip(gui, "Reset", "The picked toy goes back to the defaults.")
 
   if GuiIdPop then GuiIdPop(gui) end
   if changed and ctx.on_changed then ctx.on_changed() end

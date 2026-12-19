@@ -13,6 +13,9 @@ Engine.__index = Engine
 
 local zap_level -- defined below
 local liquid_wave -- defined below
+local black_hole_grind -- defined below
+local plasma_sizzle -- defined below
+local white_hole_push -- defined below
 
 function M.new()
   return setmetatable({
@@ -114,6 +117,33 @@ function Engine:mix(now, gains, only, toy)
       if b > out.impulse then out.impulse = b end
     end
   end
+  if (self.black_hole or 0) > 0 then
+    local g = gain_of(gains, "quakes")
+    if g > 0 then
+      local a, b = black_hole_grind(self.black_hole, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
+  if (self.white_hole or 0) > 0 then
+    local g = gain_of(gains, "quakes")
+    if g > 0 then
+      local a, b = white_hole_push(self.white_hole, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
+  if (self.plasma or 0) > 0 then
+    local g = gain_of(gains, "electric")
+    if g > 0 then
+      local a, b = plasma_sizzle(self.plasma, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
   local zap = math.min(1, gain_of(gains, "electric") * zap_level(self.zap_share, now))
   if zap > out.ambient then out.ambient = zap end
   if self.zap_share and self.zap_share > 0.8 and zap * 0.5 > out.impulse then
@@ -135,6 +165,9 @@ function Engine:clear()
   self.next_beat = nil
   self.zap_share = nil
   self.liquid = nil
+  self.black_hole = 0
+  self.white_hole = 0
+  self.plasma = 0
 end
 
 -- Wand shot(s) this frame. power 0..1, count = projectiles fired.
@@ -142,6 +175,35 @@ end
 function Engine:shot(now, power, count)
   local peak = 0.35 + 0.45 * power + math.min(0.2, (count - 1) * 0.04)
   self:pulse(now, "impulse", peak, 0.01, 0.05, 0.08, nil, "shots")
+end
+
+-- A lightning bolt (Minä's own, or someone else's at strength 0..1): a hard
+-- crack through both motors at once, a couple of fast crackles on the hits
+-- motor, and a short low roll of thunder after it on the steady motor.
+function Engine:lightning(now, strength)
+  local s = math.max(0, math.min(1, strength or 1))
+  if s < 0.05 then return end
+  local E = "shots"
+  self:pulse(now, "impulse", 1.0 * s, 0.003, 0.07, 0.08, nil, E)
+  self:pulse(now, "ambient", 0.85 * s, 0.003, 0.06, 0.12, nil, E)
+  self:pulse(now, "impulse", 0.6 * s, 0.005, 0.03, 0.04, 0.17, E)
+  self:pulse(now, "impulse", 0.45 * s, 0.005, 0.03, 0.04, 0.26, E)
+  self:pulse(now, "ambient", 0.5 * s, 0.08, 0.12, 0.55, 0.2, E)
+end
+
+-- A tentacle lashing out: it uncoils on the steady motor, snaps hard on the
+-- hits motor as it strikes, then writhes back between the motors.
+function Engine:tentacle(now)
+  local E = "shots"
+  self:pulse(now, "ambient", 0.55, 0.09, 0.02, 0.12, nil, E)
+  self:pulse(now, "impulse", 0.95, 0.004, 0.06, 0.1, 0.1, E)
+  self:pulse(now, "ambient", 0.6, 0.004, 0.05, 0.15, 0.1, E)
+  local t, a = 0.3, 0.45
+  for i = 1, 3 do
+    local channel = (i % 2 == 1) and "ambient" or "impulse"
+    self:pulse(now, channel, a, 0.04, 0.03, 0.09, t, E)
+    t, a = t + 0.13, a * 0.7
+  end
 end
 
 -- Damage taken. share = damage as a share of max HP.
@@ -297,6 +359,88 @@ function Engine:shot_shake(now, shake, distance)
   local strength = math.min(1, shake / 20) / (1 + (distance / 200) ^ 2)
   if strength < 0.05 then return end
   self:pulse(now, "impulse", 0.2 + 0.5 * strength, 0.01, 0.04, 0.15, nil, "explosions")
+end
+
+-- A black hole on screen, 0..1 (0 = none). Played while it lasts as a
+-- grinding churn: a slow surge on the steady motor (about 4 a second) and
+-- uneven crunches on the hits motor, at most 7 a second, so it stays a low
+-- growl rather than a whine.
+function Engine:set_black_hole(level)
+  self.black_hole = level or 0
+end
+
+black_hole_grind = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local phase = (now * 4) % 1
+  local surge = phase < 0.5 and phase * 2 or (1 - phase) * 2   -- triangle 0..1
+  local a = level * (0.5 + 0.3 * surge)
+  -- a fixed pseudo-random value per 1/7 s step: some steps bite, some don't
+  local step = math.floor(now * 7)
+  local r = (math.sin(step * 12.9898) * 43758.5453) % 1
+  local bite = r > 0.35 and (0.45 + 0.55 * r) or 0.12
+  local b = level * 0.6 * bite
+  return a, b
+end
+
+-- A white hole on screen, 0..1 (0 = none). The black hole's opposite: smooth,
+-- even swells pushing outwards on the steady motor, about 2.5 a second, each
+-- topped with a soft push on the hits motor. No grit, no randomness.
+function Engine:set_white_hole(level)
+  self.white_hole = level or 0
+end
+
+white_hole_push = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local phase = (now * 2.5) % 1
+  local swell = math.sin(math.pi * phase) ^ 2                 -- 0..1..0
+  local a = level * (0.35 + 0.45 * swell)
+  local b = 0
+  if phase > 0.35 and phase < 0.65 then b = level * 0.5 * swell end
+  return a, b
+end
+
+-- The nearest plasma beam, 0..1 (0 = none, 1 = touching it). A hot sizzle:
+-- the steady motor hums and flickers fast and unevenly, the hits motor
+-- crackles more often the closer the beam is. Below about 0.6 the level is
+-- eased down, so a beam across the room is a faint hiss and the last steps
+-- towards it rise sharply.
+function Engine:set_plasma(level)
+  self.plasma = level or 0
+end
+
+plasma_sizzle = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local l = level * level * (3 - 2 * level)          -- smoothstep: soft far, steep near
+  local step = math.floor(now * 18)
+  local r = (math.sin(step * 78.233) * 43758.5453) % 1
+  local a = l * (0.6 + 0.25 * r)
+  local crack_step = math.floor(now * 11)
+  local c = (math.sin(crack_step * 39.425) * 24634.6345) % 1
+  local b = 0
+  if c < 0.25 + 0.5 * l then b = l * (0.5 + 0.4 * c) end
+  return a, b
+end
+
+-- Gold picked up (amount = how much). A short, bright "ba-ding": a light tap
+-- then a stronger one right after it, on the hits motor. A stream of
+-- pickups (the gold room, a nugget shower) merges into at most one bing
+-- every 0.2 s, and the bings get gentler while the streak goes on, back to
+-- full after a second without gold.
+M.GOLD_GAP = 0.2
+function Engine:gold(now, amount)
+  if self.gold_last and now - self.gold_last < M.GOLD_GAP then return false end
+  if self.gold_last and now - self.gold_last < 1.0 then
+    self.gold_streak = math.min(6, (self.gold_streak or 0) + 1)
+  else
+    self.gold_streak = 0
+  end
+  self.gold_last = now
+  local size = math.min(0.3, 0.1 * math.log10(math.max(1, (amount or 10) / 10)))  -- 10 gold: 0, 10000: 0.3
+  local s = (0.6 + size) * (1 - 0.08 * self.gold_streak)
+  local E = "gold"
+  self:pulse(now, "impulse", 0.55 * s, 0.004, 0.02, 0.04, nil, E)
+  self:pulse(now, "impulse", 1.0 * s, 0.004, 0.03, 0.09, 0.07, E)
+  return true
 end
 
 -- Electrocution build-up, 0..1 from the held wand's charge (nil = none).

@@ -42,19 +42,19 @@ jobs:
       - name: Build the mod zip
         run: |
           set -euo pipefail
-          out=noita_haptics
+          out=spells_to_pleasure
           mkdir -p "build/$out"
           cp -r mod.xml init.lua settings.lua README.md files bin "build/$out/"
           cp LICENSE "build/$out/"
           rm -f "build/$out/bin/.keep"
-          (cd build && zip -qr "../noita_haptics-${TAG}.zip" "$out")
-          unzip -l "noita_haptics-${TAG}.zip"
+          (cd build && zip -qr "../spells_to_pleasure-${TAG}.zip" "$out")
+          unzip -l "spells_to_pleasure-${TAG}.zip"
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          zip="noita_haptics-${TAG}.zip"
+          zip="spells_to_pleasure-${TAG}.zip"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # The release was made on GitHub first (which pushed the tag):
             # keep its title and notes, just attach the zip.
@@ -64,5 +64,5 @@ jobs:
             pre=""
             case "$TAG" in *-*) pre="--prerelease" ;; esac
             gh release create "$TAG" "$zip" \
-              --title "Noita Haptics $TAG" --generate-notes $pre
+              --title "Spells to Pleasure $TAG" --generate-notes $pre
           fi

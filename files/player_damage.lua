@@ -12,9 +12,9 @@ function damage_received(damage, message, entity_thats_responsible, is_fatal, pr
       if max_hp > 0 then share = damage / max_hp end
     end
   end)
-  local best = tonumber(GlobalsGetValue("noita_haptics_hit", "0")) or 0
-  if share > best then GlobalsSetValue("noita_haptics_hit", tostring(share)) end
+  local best = tonumber(GlobalsGetValue("spells_to_pleasure_hit", "0")) or 0
+  if share > best then GlobalsSetValue("spells_to_pleasure_hit", tostring(share)) end
   if type(message) == "string" and message:lower():find("explo") then
-    GlobalsSetValue("noita_haptics_hit_explosion", "1")
+    GlobalsSetValue("spells_to_pleasure_hit_explosion", "1")
   end
 end
