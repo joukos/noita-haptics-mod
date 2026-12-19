@@ -1607,6 +1607,39 @@ local trig = device_peaks(60, function() place(hole_id, 40, 0, { projectile_play
 world.entities[hole_id].alive = false
 frame(30)
 check(trig[4][0] == 0, "not the death-trigger version while it flies")
+-- white holes: an even push instead of the grind
+do
+  hole_id = hole_id + 1
+  world.holes = {}
+  world.filenames[hole_id] = "data/entities/projectiles/deck/white_hole.xml"
+  local start = #server.sent
+  place(hole_id, 40, 0, { projectile_player = true })
+  frame(90)
+  local a, b, steps = 0, 0, 0
+  local prev
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 0 then
+        a = math.max(a, sc.Scalar)
+        if prev and math.abs(sc.Scalar - prev) > 0.25 then steps = steps + 1 end
+        prev = sc.Scalar
+      end
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then b = math.max(b, sc.Scalar) end
+    end
+  end
+  world.entities[hole_id].alive = false
+  frame(60)
+  check(a >= 0.35 and b > 0.15, "a white hole nearby pushes on both motors (" .. a .. ", " .. b .. ")")
+  check(steps == 0, "smoothly, without jumps (" .. steps .. ")")
+  local after_white = device_peaks(30)
+  check(after_white[4][0] == 0 and after_white[4][1] == 0, "quiet once the white hole is gone")
+  hole_id = hole_id + 1
+  world.filenames[hole_id] = "data/entities/misc/custom_cards/white_hole.xml"
+  local card = device_peaks(60, function() place(hole_id, 0, 0, {}) end)
+  world.entities[hole_id].alive = false
+  frame(30)
+  check(card[4][0] == 0, "a White Hole spell card is not a white hole")
+end
 -- the spell's card (inventory, shop, spell picker) has the same file name
 for _, card in ipairs({ "data/entities/misc/custom_cards/black_hole.xml",
                         "data/entities/misc/custom_cards/black_hole_giga.xml" }) do

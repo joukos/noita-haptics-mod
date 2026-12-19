@@ -508,7 +508,7 @@ local function read_game_events(t)
   S.watch.report_files = S.debug
   for _, ev in ipairs(S.watch:update(t, player)) do
     if ev.type == "new_file" then
-      debug_log("first seen: %s%s", ev.file, ev.black_hole and " (black hole)" or "")
+      debug_log("first seen: %s%s", ev.file, ev.black_hole and (" (" .. (ev.hole_kind or "black") .. " hole)") or "")
     elseif ev.type == "explosion" then
       S.engine:explosion(t, ev.shake, ev.radius, ev.distance)
       debug_log("explosion shake %.1f radius %d at %d px", ev.shake, ev.radius or 0, ev.distance)
@@ -528,6 +528,7 @@ local function read_game_events(t)
     end
   end
   S.engine:set_black_hole(S.watch.black_hole)
+  S.engine:set_white_hole(S.watch.white_hole)
   S.engine:set_plasma(S.watch.plasma)
   if S.debug then
     local near = S.watch.plasma >= 0.1
@@ -542,6 +543,11 @@ local function read_game_events(t)
       debug_log(on and "black hole on screen (%.2f)" or "black hole gone", S.watch.black_hole)
     end
     S.black_hole_on = on
+    local white = S.watch.white_hole > 0
+    if white ~= (S.white_hole_on or false) then
+      debug_log(white and "white hole on screen (%.2f)" or "white hole gone", S.watch.white_hole)
+    end
+    S.white_hole_on = white
   end
   -- Backup for shots the shot hook did not report (seen as new projectiles
   -- from Minä on screen). Skipped when the hook just reported a shot.

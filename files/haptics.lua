@@ -15,6 +15,7 @@ local zap_level -- defined below
 local liquid_wave -- defined below
 local black_hole_grind -- defined below
 local plasma_sizzle -- defined below
+local white_hole_push -- defined below
 
 function M.new()
   return setmetatable({
@@ -125,6 +126,15 @@ function Engine:mix(now, gains, only, toy)
       if b > out.impulse then out.impulse = b end
     end
   end
+  if (self.white_hole or 0) > 0 then
+    local g = gain_of(gains, "quakes")
+    if g > 0 then
+      local a, b = white_hole_push(self.white_hole, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
   if (self.plasma or 0) > 0 then
     local g = gain_of(gains, "electric")
     if g > 0 then
@@ -156,6 +166,7 @@ function Engine:clear()
   self.zap_share = nil
   self.liquid = nil
   self.black_hole = 0
+  self.white_hole = 0
   self.plasma = 0
 end
 
@@ -368,6 +379,23 @@ black_hole_grind = function(level, now)
   local r = (math.sin(step * 12.9898) * 43758.5453) % 1
   local bite = r > 0.35 and (0.45 + 0.55 * r) or 0.12
   local b = level * 0.6 * bite
+  return a, b
+end
+
+-- A white hole on screen, 0..1 (0 = none). The black hole's opposite: smooth,
+-- even swells pushing outwards on the steady motor, about 2.5 a second, each
+-- topped with a soft push on the hits motor. No grit, no randomness.
+function Engine:set_white_hole(level)
+  self.white_hole = level or 0
+end
+
+white_hole_push = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local phase = (now * 2.5) % 1
+  local swell = math.sin(math.pi * phase) ^ 2                 -- 0..1..0
+  local a = level * (0.35 + 0.45 * swell)
+  local b = 0
+  if phase > 0.35 and phase < 0.65 then b = level * 0.5 * swell end
   return a, b
 end
 

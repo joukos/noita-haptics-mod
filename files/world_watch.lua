@@ -8,8 +8,8 @@
 --  * Shots by others: new on-screen projectiles with camera_shake_when_shot.
 --  * The Earthquake spell: its ground-crumbling effect entity appearing on
 --    screen (it has no screen-shake value in the game data).
---  * Black holes: anything with a BlackHoleComponent (the Black Hole spells,
---    yours or not) while it's on screen, sized by its radius and distance.
+--  * Black and white holes: the Black Hole and White Hole spells, yours or
+--    not, while they're on screen, sized by their radius and distance.
 --  * Plasma beams: anything with a LaserEmitterComponent (the Plasma Beam
 --    spells and the beam emitters built into the world) while it's emitting,
 --    stronger the closer the player is to the beam itself.
@@ -39,6 +39,7 @@ function M.new()
     report_files = false, -- report each new projectile file once (for the log)
     seen_files = {},
     black_hole = 0,    -- strongest black hole on screen, 0..1
+    white_hole = 0,    -- strongest white hole on screen, 0..1
     tracked = {},      -- entity id -> info for explosives being watched
     next_prop_scan = 0,
     first_scan = true,
@@ -61,30 +62,37 @@ local function filename(id)
   return ok and type(file) == "string" and file or ""
 end
 
--- Black hole radius, or nil: a BlackHoleComponent on the entity or one of
--- its children, or else the Black Hole spells' own projectile files (black_hole.xml,
+-- A black or white hole: its radius and "black" or "white", or nil.
+-- Black: a BlackHoleComponent on the entity or one of its children, or else
+-- the Black Hole spells' own projectile files (black_hole.xml,
 -- black_hole_big.xml, black_hole_giga.xml; not the death-trigger version,
--- which only becomes a black hole when it lands).
-local function black_hole_radius(id, file)
-  local function radius_of(e)
-    local c = EntityGetFirstComponentIncludingDisabled(e, "BlackHoleComponent")
-    if c then return tonumber(get2(c, "radius")) or 16 end
-  end
-  local r = radius_of(id)
-  if r then return r end
-  for _, child in ipairs((EntityGetAllChildren and EntityGetAllChildren(id)) or {}) do
-    r = radius_of(child)
-    if r then return r end
-  end
+-- which only becomes a black hole when it lands). White: the White Hole
+-- spells' files (white_hole*.xml) or a WhiteHoleComponent, if the game has one.
+local function hole_of(id, file)
   -- Only the flying spell itself: the spell's card in an inventory, shop or
   -- spell picker (data/entities/misc/custom_cards/black_hole.xml) has the same
   -- file name, but it's just a card.
-  if not file:find("^data/entities/projectiles/") then return nil end
-  local name = file:match("([^/]*)%.xml$") or ""
-  if name:find("black_hole", 1, true) and not name:find("trigger", 1, true) then
-    if name:find("giga", 1, true) then return 96 end
-    if name:find("big", 1, true) then return 48 end
-    return 16
+  local spell = file:find("^data/entities/projectiles/") ~= nil
+  local name = spell and (file:match("([^/]*)%.xml$") or "") or ""
+  local white = name:find("white_hole", 1, true) ~= nil
+  local function radius_of(e)
+    local c = EntityGetFirstComponentIncludingDisabled(e, "BlackHoleComponent")
+    if c then return tonumber(get2(c, "radius")) or 16, white and "white" or "black" end
+    local ok, w = pcall(EntityGetFirstComponentIncludingDisabled, e, "WhiteHoleComponent")
+    if ok and w then return tonumber(get2(w, "radius")) or 16, "white" end
+  end
+  local r, kind = radius_of(id)
+  if r then return r, kind end
+  for _, child in ipairs((EntityGetAllChildren and EntityGetAllChildren(id)) or {}) do
+    r, kind = radius_of(child)
+    if r then return r, kind end
+  end
+  if not spell or name:find("trigger", 1, true) then return nil end
+  if name:find("black_hole", 1, true) or white then
+    kind = white and "white" or "black"
+    if name:find("giga", 1, true) then return 96, kind end
+    if name:find("big", 1, true) then return 48, kind end
+    return 16, kind
   end
 end
 
@@ -101,13 +109,15 @@ end
 -- Look at an entity once and remember what it is.
 local function inspect(id, player)
   local file = filename(id)
-  local hole_radius = black_hole_radius(id, file)
+  local hole_radius, hole_kind = hole_of(id, file)
   local laser, laser_entity = laser_emitter(id)
   local proj = EntityGetFirstComponentIncludingDisabled(id, "ProjectileComponent")
-  if not proj and hole_radius then return { kind = "black_hole", black_hole = hole_radius, file = file } end
+  if not proj and hole_radius then
+    return { kind = "black_hole", black_hole = hole_radius, hole_kind = hole_kind, file = file }
+  end
   if not proj and laser then return { kind = "laser", laser = laser, laser_entity = laser_entity, file = file } end
   if proj then
-    local info = { kind = "projectile", black_hole = hole_radius, file = file,
+    local info = { kind = "projectile", black_hole = hole_radius, hole_kind = hole_kind, file = file,
                    laser = laser, laser_entity = laser_entity }
     local name = file:match("([^/]*)%.xml$") or ""
     info.lightning = EntityGetFirstComponentIncludingDisabled(id, "LightningComponent") ~= nil
@@ -160,7 +170,7 @@ end
 --   { type = "lightning", distance = px }  someone else's lightning bolt
 --   { type = "new_file", file = path }     with report_files on: a kind of
 --                                          projectile not seen before
--- and keeps self.black_hole (0..1) up to date.
+-- and keeps self.black_hole, self.white_hole and self.plasma (0..1) up to date.
 function Watch:update(now, player)
   local events = {}
   local bx, by, bw, bh = GameGetCameraBounds()
@@ -177,7 +187,8 @@ function Watch:update(now, player)
       if self.report_files and info and info.file and info.file ~= ""
          and info.kind ~= "prop" and not self.seen_files[info.file] then
         self.seen_files[info.file] = true
-        events[#events + 1] = { type = "new_file", file = info.file, black_hole = info.black_hole }
+        events[#events + 1] = { type = "new_file", file = info.file, black_hole = info.black_hole,
+                                hole_kind = info.hole_kind }
       end
       -- A brand-new projectile that shakes the screen when fired (not the
       -- player's own: those come through the shot hook).
@@ -241,9 +252,10 @@ function Watch:update(now, player)
     end
   end
 
-  -- Black holes: the strongest one on screen. Size from its radius (16 for
-  -- the Black Hole spell, more for the bigger ones), fading with distance.
-  self.black_hole = 0
+  -- Black and white holes: the strongest of each on screen. Size from the
+  -- radius (16 for the plain spell, more for the bigger ones), fading with
+  -- distance.
+  self.black_hole, self.white_hole = 0, 0
   for id, info in pairs(self.holes) do
     if EntityGetIsAlive(id) then
       local x, y = EntityGetTransform(id)
@@ -251,7 +263,8 @@ function Watch:update(now, player)
         local size = math.max(0.3, math.min(1, 0.3 + info.black_hole / 80))
         local d = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
         local level = size / (1 + (d / 180) ^ 2)
-        if level > self.black_hole then self.black_hole = level end
+        local field = info.hole_kind == "white" and "white_hole" or "black_hole"
+        if level > self[field] then self[field] = level end
       end
     else
       self.holes[id] = nil
