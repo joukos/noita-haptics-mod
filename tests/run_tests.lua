@@ -1607,6 +1607,16 @@ local trig = device_peaks(60, function() place(hole_id, 40, 0, { projectile_play
 world.entities[hole_id].alive = false
 frame(30)
 check(trig[4][0] == 0, "not the death-trigger version while it flies")
+-- the spell's card (inventory, shop, spell picker) has the same file name
+for _, card in ipairs({ "data/entities/misc/custom_cards/black_hole.xml",
+                        "data/entities/misc/custom_cards/black_hole_giga.xml" }) do
+  hole_id = hole_id + 1
+  world.filenames[hole_id] = card
+  local c = device_peaks(90, function() place(hole_id, 0, 0, {}) end)
+  world.entities[hole_id].alive = false
+  frame(30)
+  check(c[4][0] == 0 and c[4][1] == 0, "a Black Hole spell card is not a black hole (" .. card .. ")")
+end
 toy_set("quakes", 0)
 clock = clock + 1.1
 frame(2)

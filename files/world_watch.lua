@@ -62,7 +62,7 @@ local function filename(id)
 end
 
 -- Black hole radius, or nil: a BlackHoleComponent on the entity or one of
--- its children, or else the Black Hole spells' own files (black_hole.xml,
+-- its children, or else the Black Hole spells' own projectile files (black_hole.xml,
 -- black_hole_big.xml, black_hole_giga.xml; not the death-trigger version,
 -- which only becomes a black hole when it lands).
 local function black_hole_radius(id, file)
@@ -76,6 +76,10 @@ local function black_hole_radius(id, file)
     r = radius_of(child)
     if r then return r end
   end
+  -- Only the flying spell itself: the spell's card in an inventory, shop or
+  -- spell picker (data/entities/misc/custom_cards/black_hole.xml) has the same
+  -- file name, but it's just a card.
+  if not file:find("^data/entities/projectiles/") then return nil end
   local name = file:match("([^/]*)%.xml$") or ""
   if name:find("black_hole", 1, true) and not name:find("trigger", 1, true) then
     if name:find("giga", 1, true) then return 96 end
