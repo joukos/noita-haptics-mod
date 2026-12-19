@@ -1088,7 +1088,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 24, "twelve event cells per toy (" .. cells .. ")")
+check(cells == 26, "thirteen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -1663,6 +1663,128 @@ do
   check(P:get("Toy B", "ui", defaults) == 0.4 and P:get("Toy B", "hits", defaults) == 1 and P:get("Toy A", "idle", defaults) == 0.1, "clicks, idle and motor swap move too")
   check(n == 9, "counts what moved (" .. n .. ")")
   check(profiles.move_old_settings(profiles.new(), function() return nil end, defaults) == 0, "nothing to move on a fresh install")
+end
+
+-- 56. Plasma beams: a sizzle that grows as Minä gets closer to the beam
+do
+  local base_first = EntityGetFirstComponentIncludingDisabled
+  EntityGetFirstComponentIncludingDisabled = function(e, t)
+    if t == "LaserEmitterComponent" and (world.lasers or {})[e] then return 750000 + e end
+    return base_first(e, t)
+  end
+  local base_get = ComponentGetValue2
+  ComponentGetValue2 = function(c, field)
+    if c > 750000 and c < 760000 then
+      local l = world.lasers[c - 750000]
+      if field == "is_emitting" then return l.on end
+      if field == "laser_angle_add_rad" then return l.angle or 0 end
+      return nil
+    end
+    return base_get(c, field)
+  end
+  local base_obj = ComponentObjectGetValue2
+  ComponentObjectGetValue2 = function(c, obj, field)
+    if c > 750000 and c < 760000 then
+      if obj == "laser" and field == "max_length" then return world.lasers[c - 750000].len end
+      return nil
+    end
+    return base_obj(c, obj, field)
+  end
+  world.lasers = {}
+  local laser_id = 760
+  -- an emitter left of Minä whose beam runs to the right, passing `gap` px away
+  local function beam(gap, on, angle)
+    laser_id = laser_id + 1
+    world.lasers[laser_id] = { on = on ~= false, len = 400, angle = angle }
+    local pk = device_peaks(90, function() place(laser_id, -200, gap) end)
+    world.entities[laser_id].alive = false
+    frame(60)
+    return pk
+  end
+  local near = beam(10)
+  check(near[4][0] >= 0.5, "a plasma beam right next to Minä sizzles on the steady motor (" .. near[4][0] .. ")")
+  check(near[4][1] >= 0.3, "with crackles on the hits motor (" .. near[4][1] .. ")")
+  local mid = beam(80)
+  check(mid[4][0] > 0 and mid[4][0] < near[4][0], "fainter a bit farther from the beam (" .. mid[4][0] .. ")")
+  local far = beam(300)
+  check(far[4][0] == 0, "nothing far from the beam (" .. far[4][0] .. ")")
+  local away = beam(10, true, math.pi)
+  check(away[4][0] == 0, "nothing when the beam points away, even near the emitter's line (" .. away[4][0] .. ")")
+  local off = beam(10, false)
+  check(off[4][0] == 0, "nothing while the emitter is off (" .. off[4][0] .. ")")
+  local after = device_peaks(30)
+  check(after[4][0] == 0 and after[4][1] == 0, "quiet once the beam is gone")
+  -- the distance itself
+  check(math.abs(loaded["mods/spells_to_pleasure/files/world_watch.lua"].segment_distance(0, 10, -200, 0, 200, 0) - 10) < 1e-6, "distance to the middle of a beam")
+  check(math.abs(loaded["mods/spells_to_pleasure/files/world_watch.lua"].segment_distance(-250, 0, -200, 0, 200, 0) - 50) < 1e-6, "distance past the emitter end")
+  toy_set("electric", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = beam(10)
+  check(muted[4][0] == 0, "follows the toy's Electricity level (" .. muted[4][0] .. ")")
+  toy_set("electric", nil)
+  world.lasers = {}
+  EntityGetFirstComponentIncludingDisabled = base_first
+  ComponentGetValue2 = base_get
+  ComponentObjectGetValue2 = base_obj
+end
+
+-- 57. Gold: a short bright bing per pickup, gentler in a long stream
+do
+  local base_first = EntityGetFirstComponent
+  EntityGetFirstComponent = function(e, t)
+    if e == 1 and t == "WalletComponent" then return 770001 end
+    return base_first(e, t)
+  end
+  local base_get = ComponentGetValue2
+  ComponentGetValue2 = function(c, field)
+    if c == 770001 and field == "money" then return world.money end
+    return base_get(c, field)
+  end
+  world.money = 500
+  local first = device_peaks(30)
+  check(first[4][1] == 0, "having gold already is not a pickup")
+  local bing = device_peaks(30, function() world.money = world.money + 10 end)
+  check(bing[4][1] >= 0.5, "picking up gold bings on the hits motor (" .. bing[4][1] .. ")")
+  check(bing[4][0] < 0.2, "and leaves the steady motor alone (" .. bing[4][0] .. ")")
+  frame(90)
+  local big = device_peaks(30, function() world.money = world.money + 10000 end)
+  check(big[4][1] > bing[4][1], "a big nugget bings brighter (" .. big[4][1] .. ")")
+  frame(90)
+  local spent = device_peaks(30, function() world.money = world.money - 300 end)
+  check(spent[4][1] == 0, "spending gold is felt as nothing")
+  frame(90)
+  -- the gold room: a pickup every frame for two seconds
+  local start = #server.sent
+  local peaks, last = {}, 0
+  for i = 1, 120 do world.money = world.money + 10; frame(1) end
+  local rises = 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do
+      if cmd.DeviceIndex == 4 and sc.Index == 1 then
+        if sc.Scalar > last + 0.15 then rises = rises + 1 end
+        peaks[#peaks + 1] = sc.Scalar
+        last = sc.Scalar
+      end
+    end
+  end
+  check(rises >= 4 and rises <= 16, "a stream of pickups bings a handful of times, not every frame (" .. rises .. ")")
+  local early, late = 0, 0
+  for i, v in ipairs(peaks) do
+    if i <= #peaks / 4 then early = math.max(early, v) elseif i > #peaks * 3 / 4 then late = math.max(late, v) end
+  end
+  check(late < early, "and gets gentler while the stream goes on (" .. early .. " -> " .. late .. ")")
+  frame(120)
+  local fresh = device_peaks(30, function() world.money = world.money + 10 end)
+  check(math.abs(fresh[4][1] - bing[4][1]) < 0.05, "back to full after a pause (" .. fresh[4][1] .. ")")
+  toy_set("gold", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = device_peaks(30, function() world.money = world.money + 10 end)
+  check(muted[4][1] == 0, "follows the toy's Gold pickups level")
+  toy_set("gold", nil)
+  EntityGetFirstComponent = base_first
+  ComponentGetValue2 = base_get
 end
 
 print = real_print

@@ -10,6 +10,9 @@
 --    screen (it has no screen-shake value in the game data).
 --  * Black holes: anything with a BlackHoleComponent (the Black Hole spells,
 --    yours or not) while it's on screen, sized by its radius and distance.
+--  * Plasma beams: anything with a LaserEmitterComponent (the Plasma Beam
+--    spells and the beam emitters built into the world) while it's emitting,
+--    stronger the closer the player is to the beam itself.
 --  * Electrocution build-up: the held wand's ElectricChargeComponent
 --    charge / charge_time_frames (the Electric Charge spell in water).
 --
@@ -31,6 +34,8 @@ function M.new()
   return setmetatable({
     known = {},        -- entity id -> info table, or false if not interesting
     holes = {},        -- entity id -> info for black holes
+    lasers = {},       -- entity id -> info for plasma beam emitters
+    plasma = 0,        -- nearest emitting plasma beam, 0..1
     report_files = false, -- report each new projectile file once (for the log)
     seen_files = {},
     black_hole = 0,    -- strongest black hole on screen, 0..1
@@ -79,14 +84,27 @@ local function black_hole_radius(id, file)
   end
 end
 
+-- The entity's LaserEmitterComponent (a plasma beam), or one on a child.
+local function laser_emitter(id)
+  local c = EntityGetFirstComponentIncludingDisabled(id, "LaserEmitterComponent")
+  if c then return c, id end
+  for _, child in ipairs((EntityGetAllChildren and EntityGetAllChildren(id)) or {}) do
+    c = EntityGetFirstComponentIncludingDisabled(child, "LaserEmitterComponent")
+    if c then return c, child end
+  end
+end
+
 -- Look at an entity once and remember what it is.
 local function inspect(id, player)
   local file = filename(id)
   local hole_radius = black_hole_radius(id, file)
+  local laser, laser_entity = laser_emitter(id)
   local proj = EntityGetFirstComponentIncludingDisabled(id, "ProjectileComponent")
   if not proj and hole_radius then return { kind = "black_hole", black_hole = hole_radius, file = file } end
+  if not proj and laser then return { kind = "laser", laser = laser, laser_entity = laser_entity, file = file } end
   if proj then
-    local info = { kind = "projectile", black_hole = hole_radius, file = file }
+    local info = { kind = "projectile", black_hole = hole_radius, file = file,
+                   laser = laser, laser_entity = laser_entity }
     local name = file:match("([^/]*)%.xml$") or ""
     info.lightning = EntityGetFirstComponentIncludingDisabled(id, "LightningComponent") ~= nil
       or name:find("lightning", 1, true) ~= nil or name:find("thunder", 1, true) ~= nil
@@ -179,6 +197,7 @@ function Watch:update(now, player)
       self.tracked[id] = info
     end
     if info and info.black_hole then self.holes[id] = info end
+    if info and info.laser then self.lasers[id] = info end
   end
 
   -- Projectiles every call; everything else (explosive props) less often.
@@ -235,6 +254,20 @@ function Watch:update(now, player)
     end
   end
 
+  -- Plasma beams: the nearest emitting one. The beam runs from its emitter
+  -- along the emitter's rotation for laser.max_length pixels; what counts is
+  -- how close the player is to any point of it. Minä's own beams start at
+  -- the wand, so they're always close: they count half.
+  self.plasma = 0
+  for id, info in pairs(self.lasers) do
+    if EntityGetIsAlive(id) and (not info.laser_entity or EntityGetIsAlive(info.laser_entity)) then
+      local level = M.beam_level(info, px, py)
+      if level > self.plasma then self.plasma = level end
+    else
+      self.lasers[id] = nil
+    end
+  end
+
   -- Forget entities that are gone so the cache does not grow forever.
   self.cleanup_counter = (self.cleanup_counter or 0) + 1
   if self.cleanup_counter >= 300 then
@@ -245,6 +278,38 @@ function Watch:update(now, player)
   end
 
   return events
+end
+
+M.PLASMA_REACH = 60    -- the beam's pull halves at this distance (pixels)
+M.PLASMA_CUTOFF = 260  -- and isn't felt at all beyond this
+
+-- Distance from (px, py) to the segment from (x1, y1) to (x2, y2).
+function M.segment_distance(px, py, x1, y1, x2, y2)
+  local dx, dy = x2 - x1, y2 - y1
+  local len2 = dx * dx + dy * dy
+  local t = 0
+  if len2 > 0 then t = math.max(0, math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)) end
+  local cx, cy = x1 + t * dx, y1 + t * dy
+  return math.sqrt((px - cx) ^ 2 + (py - cy) ^ 2)
+end
+
+-- How strongly a plasma beam is felt at (px, py), 0..1.
+function M.beam_level(info, px, py)
+  local c = info.laser
+  if get2(c, "is_emitting") == false then return 0 end
+  if ComponentGetIsEnabled then
+    local ok, on = pcall(ComponentGetIsEnabled, c)
+    if ok and on == false then return 0 end
+  end
+  local x, y, rot = EntityGetTransform(info.laser_entity or 0)
+  if not x then return 0 end
+  local length = tonumber(get_obj2(c, "laser", "max_length")) or 400
+  local angle = (rot or 0) + (tonumber(get2(c, "laser_angle_add_rad")) or 0)
+  local d = M.segment_distance(px, py, x, y, x + math.cos(angle) * length, y + math.sin(angle) * length)
+  if d > M.PLASMA_CUTOFF then return 0 end
+  local level = 1 / (1 + (d / M.PLASMA_REACH) ^ 2)
+  if info.by_player then level = level * 0.5 end
+  return level
 end
 
 -- Electrocution build-up for the held item, 0..1 (nil if nothing is charging).

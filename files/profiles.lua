@@ -21,7 +21,7 @@ M.FIELDS = {
   { id = "kicks",      kind = "gain",  label = "Kicks",          icon = "kick" },
   { id = "damage",     kind = "gain",  label = "Damage taken",   icon = "hurt" },
   { id = "heartbeat",  kind = "gain",  label = "Low health heartbeat", icon = "beat" },
-  { id = "electric",   kind = "gain",  label = "Electric charge and zap", icon = "zap" },
+  { id = "electric",   kind = "gain",  label = "Electricity: charge, zap, plasma beams", icon = "zap" },
   { id = "death",      kind = "gain",  label = "Death wave",     icon = "death" },
   { id = "ui",         kind = "level", label = "Inventory clicks", icon = "ui", step = 0.05, max = 1 },
   { id = "idle",       kind = "level", label = "Idle hum",       icon = "idle", step = 0.02, max = 0.3 },
@@ -31,6 +31,7 @@ M.FIELDS = {
   { id = "quakes",     kind = "gain",  label = "Earthquakes and big events", icon = "quake", column = 2.5 },
   { id = "landing",    kind = "gain",  label = "Landing",        icon = "land", column = 3.5 },
   { id = "liquids",    kind = "gain",  label = "Liquids: splash and waves", icon = "liquid", column = 3.6 },
+  { id = "gold",       kind = "gain",  label = "Gold pickups",   icon = "gold", column = 6.5 },
 }
 -- Panel column order: fields with an icon, by `column` (default: list order).
 local BY_ID = {}

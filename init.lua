@@ -106,7 +106,7 @@ local haptics_state = {
   hp_checked = -1,
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
-               damage = 1, heartbeat = 1, electric = 1, death = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1,
                ui = 0, idle = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
@@ -359,6 +359,19 @@ local function ensure_kick_hook(player)
 end
 
 -- Hook scripts run in their own Lua states and report through globals.
+-- The player's gold, or nil. WalletComponent.money is a 64-bit number; if
+-- the newer getter can't read it, the older one gives it as a string.
+local function read_money(player)
+  local wallet = player and EntityGetFirstComponent(player, "WalletComponent")
+  if not wallet then return nil end
+  local ok, v = pcall(ComponentGetValue2, wallet, "money")
+  if ok and tonumber(v) then return tonumber(v) end
+  if ComponentGetValue then
+    ok, v = pcall(ComponentGetValue, wallet, "money")
+    if ok then return tonumber(v) end
+  end
+end
+
 local function take_global(name)
   local v = tonumber(GlobalsGetValue(name, "0")) or 0
   if v ~= 0 then GlobalsSetValue(name, "0") end
@@ -475,6 +488,16 @@ local function read_game_events(t)
     end
   end
   S.engine:set_liquid(S.body.liquid)
+  -- Gold: the wallet going up is a pickup. Read the wallet afresh for each
+  -- player entity, so respawning or a new game never counts as a pickup.
+  local money = read_money(player)
+  if money then
+    if S.money and S.money_player == player and money > S.money then
+      local amount = money - S.money
+      if S.engine:gold(t, amount) then debug_log("gold +%d", amount) end
+    end
+    S.money, S.money_player = money, player
+  end
   if S.debug and S.body.liquid then
     local l = S.body.liquid
     local desc = string.format("%s %.0f%%%s", tostring(l.material), l.depth * 100, l.submerged and " under" or "")
@@ -505,6 +528,14 @@ local function read_game_events(t)
     end
   end
   S.engine:set_black_hole(S.watch.black_hole)
+  S.engine:set_plasma(S.watch.plasma)
+  if S.debug then
+    local near = S.watch.plasma >= 0.1
+    if near ~= (S.plasma_near or false) then
+      debug_log(near and "plasma beam near (%.2f)" or "plasma beam gone", S.watch.plasma)
+    end
+    S.plasma_near = near
+  end
   if S.debug then
     local on = S.watch.black_hole > 0
     if on ~= (S.black_hole_on or false) then

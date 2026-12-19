@@ -57,7 +57,8 @@ that number, so what you feel matches what you see.
 | Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. |
 | Damage | A spike sized by how much health the hit took. |
 | Low health | A heartbeat below 25% health, faster as it drops. |
-| Electrocution | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. |
+| Electricity | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. Near a plasma beam, yours or the world's: a hot sizzle that rises sharply as you get closer to the beam. |
+| Gold | A short, bright "ba-ding" when you pick up gold, a bit brighter for big nuggets. A stream of pickups bings a few times a second at most, and softer while it lasts. |
 | Death | A slow, somber wave of fading echoes. |
 | Inventory clicks | Optional, off by default (turn it up per toy in the [Toys] panel): short clicks when you open the inventory, move spells or switch wands. Nice for letting spectators feel your wand building. |
 | Screen-shaking enemy shots | A light kick when an enemy fires a rocket or the like. |
@@ -179,14 +180,14 @@ How it hears about things, in short: hook scripts on the player for shots and
 damage; a marker in the kick list for kicks; a watch on on-screen projectiles
 and explosive props for explosions; one line in front of each vanilla script
 that shakes the screen for earthquakes; and Minä's own components for landing,
-liquids and the wand's electric charge.
+liquids, gold and the wand's electric charge.
 
 Files:
 
 - `init.lua`: Noita callbacks, keys, settings, pause and death handling
 - `files/buttplug.lua`: Buttplug client (spec v3: handshake, device list, ScalarCmd, ping, reconnect)
 - `files/haptics.lua`: the vibration engine: two channels, envelopes and every effect's pattern
-- `files/world_watch.lua`: on-screen explosives, screen-shaking shots, the Earthquake spell, the wand's electric charge
+- `files/world_watch.lua`: on-screen explosives, screen-shaking shots, the Earthquake spell, black holes, plasma beams, the wand's electric charge
 - `files/body_watch.lua`: Minä landing and being in liquids
 - `files/shake_hook.lua`: the line put in front of the game's screen-shaking scripts, and their list
 - `files/kick_marker.xml`, `files/kick_marker.lua`: spawned by the game at the kick point; checks what the kick hit
