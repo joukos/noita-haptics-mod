@@ -27,7 +27,7 @@ function shot(projectile_entity_id)
       local name = (EntityGetFilename(projectile_entity_id) or ""):match("([^/]*)%.xml$") or ""
       is_lightning = name:find("lightning", 1, true) ~= nil or name:find("thunder", 1, true) ~= nil
     end
-    if is_lightning then GlobalsSetValue("noita_haptics_shot_lightning", "1") end
+    if is_lightning then GlobalsSetValue("spells_to_pleasure_shot_lightning", "1") end
   end)
 
   -- Tentacles (Summon Tentacle, its timer version, Tentacle Portal): their
@@ -36,11 +36,11 @@ function shot(projectile_entity_id)
   pcall(function()
     if not EntityGetFilename then return end
     local name = (EntityGetFilename(projectile_entity_id) or ""):match("([^/]*)%.xml$") or ""
-    if name:find("tentacle", 1, true) then GlobalsSetValue("noita_haptics_shot_tentacle", "1") end
+    if name:find("tentacle", 1, true) then GlobalsSetValue("spells_to_pleasure_shot_tentacle", "1") end
   end)
 
-  local count = tonumber(GlobalsGetValue("noita_haptics_shot_count", "0")) or 0
-  local best = tonumber(GlobalsGetValue("noita_haptics_shot_power", "0")) or 0
-  GlobalsSetValue("noita_haptics_shot_count", tostring(count + 1))
-  if power > best then GlobalsSetValue("noita_haptics_shot_power", tostring(power)) end
+  local count = tonumber(GlobalsGetValue("spells_to_pleasure_shot_count", "0")) or 0
+  local best = tonumber(GlobalsGetValue("spells_to_pleasure_shot_power", "0")) or 0
+  GlobalsSetValue("spells_to_pleasure_shot_count", tostring(count + 1))
+  if power > best then GlobalsSetValue("spells_to_pleasure_shot_power", tostring(power)) end
 end

@@ -1,6 +1,8 @@
-<p align="center"><img src="assets/logo.png" width="160" alt="Ylialkemisti holding two wands, blushing"></p>
+<p align="center"><img src="assets/logo.png" width="160" alt="Ylialkemisti holding a wand and a Sädekivi, blushing"></p>
 
-# Noita Haptics
+# Spells to Pleasure
+
+*Feel the power inside you.*
 
 A Noita mod for [Buttplug.io](https://buttplug.io/): your toys react to what
 happens in the game. Wand shots tick, explosions roll through the toy, the
@@ -22,12 +24,14 @@ that number, so what you feel matches what you see.
 ## Quick start
 
 1. **Get the files.** Download the zip from the latest release and unpack the
-   `noita_haptics` folder into Noita's `mods` folder, so you have
-   `.../Noita/mods/noita_haptics/mod.xml`.
+   `spells_to_pleasure` folder into Noita's `mods` folder, so you have
+   `.../Noita/mods/spells_to_pleasure/mod.xml`.
    - Steam on Windows: `C:\Program Files (x86)\Steam\steamapps\common\Noita\mods\`
    - Steam on Linux: `~/.local/share/Steam/steamapps/common/Noita/mods/`
-   - From a git clone, name the folder `noita_haptics`:
-     `git clone <repo url> noita_haptics`
+   - From a git clone, name the folder `spells_to_pleasure`:
+     `git clone <repo url> spells_to_pleasure`
+   - Updating from a version called Noita Haptics: delete the old
+     `noita_haptics` folder. The first start copies its settings over.
 2. **pollnet is included.** The mod talks to Intiface through
    [pollnet](https://github.com/probable-basilisk/pollnet) (MIT licensed); its
    32-bit Windows DLL ships in `bin/pollnet.dll`. The same DLL works on Linux,
@@ -36,7 +40,7 @@ that number, so what you feel matches what you see.
    (Linux: Flathub `com.nonpolynomial.intiface_central` or AUR `intiface-central`.
    It also runs on your phone; see [Intiface on your phone](#intiface-on-your-phone).)
 4. **Enable the mod.** In Noita's **Mods** menu, set **Unsafe mods** to
-   **Allowed** (the mod needs it to talk to Intiface), enable **Noita Haptics**,
+   **Allowed** (the mod needs it to talk to Intiface), enable **Spells to Pleasure**,
    accept the prompt, and restart if asked.
 5. **Play.** Messages in the bottom-left corner tell you when Intiface and the
    toy are connected. Press **Home** to feel a test buzz.
@@ -151,12 +155,12 @@ noticeable extra lag.
   or lower **Updates per second**. When a toy drops, the mod asks Intiface to
   look for it again, so it comes back without restarting anything.
 - Every Haptics message also goes to `haptics_log.txt` in the mod's folder
-  (`Noita/mods/noita_haptics/`).
+  (`Noita/mods/spells_to_pleasure/`).
 
 ## Reporting problems
 
 Open an issue with what happened, your setup (Windows or Linux, toy, where
-Intiface runs) and `mods/noita_haptics/haptics_log.txt`, written with
+Intiface runs) and `mods/spells_to_pleasure/haptics_log.txt`, written with
 **Log events** turned on. The issue form asks for all of it.
 
 Note: the mod can't go on the Steam Workshop. It needs unsafe mods to talk to
@@ -201,8 +205,8 @@ The mod's code is MIT licensed, see [LICENSE](LICENSE). `bin/pollnet.dll` is
 ([bin/pollnet_LICENSE.txt](bin/pollnet_LICENSE.txt)).
 
 The logo and social preview in `assets/` are edited from Noita's own sprites
-(the Ylialkemisti and two wands), which belong to Nolla Games. They are not
+(the Ylialkemisti, a wand and the Sädekivi), which belong to Nolla Games. They are not
 covered by the MIT license.
 
-Noita Haptics is an unofficial fan mod. It is not made, endorsed or supported
-by Nolla Games. Noita and its art belong to Nolla Games.
+Spells to Pleasure is an unofficial fan mod. It is not made, endorsed or
+supported by Nolla Games. Noita and its art belong to Nolla Games.

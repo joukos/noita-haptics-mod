@@ -224,7 +224,7 @@ function M.decode(text)
   if type(text) ~= "string" then return nil, "no text" end
   local s = text:upper():gsub("%s", "")
   local body = s:match("NH1%-(%w+)")
-  if not body then return nil, "not a Noita Haptics code" end
+  if not body then return nil, "not a Spells to Pleasure code" end
   -- The first code version had 11 fields; later ones add fields at the end.
   if #body < 12 then return nil, "the code is too short" end
   if #body > #M.FIELDS + 1 then body = body:sub(1, #M.FIELDS + 1) end

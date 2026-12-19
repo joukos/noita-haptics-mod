@@ -13,7 +13,7 @@
 --   message   short text for the footer (optional)
 --   on_test(key), on_copy(key), on_paste(key), on_changed()
 
-local MOD_PATH = "mods/noita_haptics/"
+local MOD_PATH = "mods/spells_to_pleasure/"
 local PX = MOD_PATH .. "files/ui/px.png"
 local CELL = MOD_PATH .. "files/ui/cell.png"
 local ICONS = MOD_PATH .. "files/ui/icons/"
@@ -130,7 +130,7 @@ M.WIDTH = 504
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end
   id = 0
-  if GuiIdPushString then GuiIdPushString(gui, "noita_haptics_panel") end
+  if GuiIdPushString then GuiIdPushString(gui, "spells_to_pleasure_panel") end
   local P = ctx.profiles
   local sw, sh = GuiGetScreenDimensions(gui)
 
@@ -158,7 +158,7 @@ function M.draw(gui, ctx)
   end
 
   local close = false
-  text(gui, x0 + 4, y0 + 2, "Noita Haptics: toys", 0.94, 0.78, 0.43)
+  text(gui, x0 + 4, y0 + 2, "Spells to Pleasure: toys", 0.94, 0.78, 0.43)
   text(gui, x0 + W - 150, y0 + 2, ctx.status or "", 0.47, 0.82, 0.47)
   if button(gui, x0 + W - 14, y0 + 2, "[x]") then close = true end
   tooltip(gui, "Close", "The panel also closes with the inventory.")

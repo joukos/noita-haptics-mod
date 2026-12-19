@@ -71,7 +71,7 @@ dofile_once = function(path)
   if path:find("pollnet_ffi") then
     return { load = function() return { version = "1.0.0", new_socket = function() return fake_socket end } end }
   end
-  if not loaded[path] then loaded[path] = dofile(path:gsub("^mods/noita_haptics/", "")) end
+  if not loaded[path] then loaded[path] = dofile(path:gsub("^mods/spells_to_pleasure/", "")) end
   return loaded[path]
 end
 -- World stubs: one player entity (id 1) with a DamageModelComponent (id 10)
@@ -202,6 +202,8 @@ GuiGetTextDimensions = function(_, t) return #t * 4, 6 end
 GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text; last_widget = nil end
 InputIsKeyDown = function(k) return held[k] == true end
 ModSettingSet = function(k, v) settings[k] = v end
+local next_values = {}
+ModSettingSetNextValue = function(k, v) next_values[k] = v end
 print = function() end
 
 dofile("init.lua")
@@ -219,7 +221,11 @@ local function scalar_cmds_since(i)
   return out
 end
 
-settings["noita_haptics.status_outside_inventory"] = true -- most tests use the in-game status line
+settings["spells_to_pleasure.status_outside_inventory"] = true -- most tests use the in-game status line
+-- Settings saved under the mod's old id (values that change nothing here)
+settings["noita_haptics.server_url"] = "ws://127.0.0.1:12345"
+settings["noita_haptics.gain_shots"] = 1
+settings["noita_haptics.levels_moved"] = true
 
 -- 1. Connect and handshake
 frame(10)
@@ -232,6 +238,16 @@ check(joined:find("connected to Fake Intiface"), "reports server")
 check(joined:find("Plug%-ilicious 2 connected %(2 vibration motors%)"), "reports device with two motors")
 check(not joined:find("server error"), "scan-already-running error is not shown")
 
+do
+  -- 1b. Settings from the old noita_haptics id are copied once
+  check(settings["spells_to_pleasure.moved_from_old_id"] == true, "old-id settings copied once")
+  check(settings["spells_to_pleasure.server_url"] == "ws://127.0.0.1:12345", "old server URL copied")
+  check(next_values["spells_to_pleasure.server_url"] == "ws://127.0.0.1:12345", "settings menu shows the copied URL")
+  check(settings["spells_to_pleasure.gain_shots"] == 1, "old gain copied for the level move")
+  check(settings["spells_to_pleasure.levels_moved"] == true, "old levels_moved flag copied")
+  check(settings["spells_to_pleasure.toys"] == nil, "keys that weren't saved stay unset")
+end
+
 -- 2. No vibration commands while idle
 local mark = #server.sent
 frame(30)
@@ -239,7 +255,7 @@ local idle = scalar_cmds_since(mark)
 check(#idle == 0, "nothing sent while idle (got " .. #idle .. ")")
 
 -- 3. Motor test: motor index 0 first (long), then index 1 (two short)
-settings["noita_haptics.max_intensity"] = 1.0
+settings["spells_to_pleasure.max_intensity"] = 1.0
 clock = clock + 1.1 -- let settings refresh
 mark = #server.sent
 keys_down[74] = true
@@ -273,7 +289,7 @@ for _, s in ipairs(last.Scalars) do if s.Scalar ~= 0 then ends_zero = false end 
 check(ends_zero, "ends at zero")
 
 -- 4. Intensity cap
-settings["noita_haptics.max_intensity"] = 0.25
+settings["spells_to_pleasure.max_intensity"] = 0.25
 clock = clock + 1.1
 mark = #server.sent
 keys_down[74] = true
@@ -309,7 +325,7 @@ local function toy_set(field, value)
 end
 
 -- 5. Swap motors: long buzz moves to index 1
-settings["noita_haptics.max_intensity"] = 1.0
+settings["spells_to_pleasure.max_intensity"] = 1.0
 toy_set("hits", 1)
 clock = clock + 3
 frame(1)
@@ -430,12 +446,12 @@ for _, c in ipairs(world.components) do
   if c.values.script_damage_received then dmg_file = c.values.script_damage_received end
   check(c.values.execute_every_n_frame == -1, "hook does not run every frame")
 end
-check(shot_file == "mods/noita_haptics/files/player_shot.lua", "shot hook path")
-check(dmg_file == "mods/noita_haptics/files/player_damage.lua", "damage hook path")
+check(shot_file == "mods/spells_to_pleasure/files/player_shot.lua", "shot hook path")
+check(dmg_file == "mods/spells_to_pleasure/files/player_damage.lua", "damage hook path")
 
 -- Load the hook scripts the way their LuaComponents would
-dofile((shot_file:gsub("^mods/noita_haptics/", "")))
-dofile((dmg_file:gsub("^mods/noita_haptics/", "")))
+dofile((shot_file:gsub("^mods/spells_to_pleasure/", "")))
+dofile((dmg_file:gsub("^mods/spells_to_pleasure/", "")))
 
 local function peaks_during(frames)
   local start = #server.sent
@@ -524,7 +540,7 @@ frame(2)
 check(table.concat(gui_texts, " "):find("1 toy"), "toy comes back")
 
 -- 21. Update rate setting limits commands per second
-settings["noita_haptics.update_rate"] = 5
+settings["spells_to_pleasure.update_rate"] = 5
 clock = clock + 1.1
 frame(1)
 mark = #server.sent
@@ -533,7 +549,7 @@ local n = #scalar_cmds_since(mark)
 check(n <= 6, "5/s rate gives at most ~5 commands per second (" .. n .. ")")
 
 -- 22. Explosions on screen, sized by the game's camera_shake and distance
-settings["noita_haptics.update_rate"] = 20
+settings["spells_to_pleasure.update_rate"] = 20
 clock = clock + 1.1
 frame(30)
 local function explode(id, x, y, shake, radius, as_prop)
@@ -609,7 +625,7 @@ frame(120)
 check(#world.kick_entities == before_len, "kick marker is not added twice")
 world.kick_entities = ""
 frame(70)
-check(world.kick_entities == "mods/noita_haptics/files/kick_marker.xml", "kick marker re-added after a perk clears the list")
+check(world.kick_entities == "mods/spells_to_pleasure/files/kick_marker.xml", "kick marker re-added after a perk clears the list")
 
 -- 26. Kick marker: creature, prop, air
 local function kick_at(x, y)
@@ -667,7 +683,7 @@ check(sharp[3] >= 0.75, "no smoothing: shot reaches its peak at once (" .. sharp
 frame(60)
 
 -- 1 s ramp-up: starts low, still reaches the peak
-settings["noita_haptics.smooth_rise"] = 1.0
+settings["spells_to_pleasure.smooth_rise"] = 1.0
 clock = clock + 1.1
 frame(1)
 shot(501)
@@ -679,8 +695,8 @@ check(glide_peak >= 0.75, "ramp-up: a single shot still reaches its peak (" .. g
 frame(120)
 
 -- Fade-out: level lingers after the event instead of dropping at once
-settings["noita_haptics.smooth_rise"] = 0
-settings["noita_haptics.smooth_fall"] = 1.5
+settings["spells_to_pleasure.smooth_rise"] = 0
+settings["spells_to_pleasure.smooth_fall"] = 1.5
 clock = clock + 1.1
 frame(1)
 shot(501)
@@ -700,7 +716,7 @@ local cut_level = 1
 if #cut > 0 then cut_level = 0; for _, sc in ipairs(cut[#cut].Scalars) do cut_level = math.max(cut_level, sc.Scalar) end end
 check(cut_level == 0, "pause stops at once despite fade-out")
 OnPausedChanged(false, false)
-settings["noita_haptics.smooth_fall"] = 0
+settings["spells_to_pleasure.smooth_fall"] = 0
 clock = clock + 1.1
 frame(60)
 
@@ -731,7 +747,7 @@ clock = clock + 1.1
 frame(30)
 
 -- Same on both motors
-settings["noita_haptics.combine_motors"] = true
+settings["spells_to_pleasure.combine_motors"] = true
 clock = clock + 1.1
 frame(1)
 shot(501)
@@ -739,7 +755,7 @@ p = peaks_during(20)
 check(p[0] >= 0.75 and p[1] >= 0.75, "combined: a shot drives both motors (" .. p[0] .. ", " .. p[1] .. ")")
 
 -- 28. Explosions move: tip (hits motor) first, then base; big ones rumble back and forth
-settings["noita_haptics.combine_motors"] = false
+settings["spells_to_pleasure.combine_motors"] = false
 clock = clock + 1.1
 frame(120)
 local function timeline_of_explosion(id, x, shake, radius)
@@ -793,9 +809,9 @@ local small = timeline_of_explosion(952, 30, 7.5, 15)    -- fireball
 check(swaps(small) == 0, "small blast has no rumble")
 
 -- 29. UI and inventory clicks
-settings["noita_haptics.combine_motors"] = false
-settings["noita_haptics.smooth_rise"] = 0
-settings["noita_haptics.smooth_fall"] = 0
+settings["spells_to_pleasure.combine_motors"] = false
+settings["spells_to_pleasure.smooth_rise"] = 0
+settings["spells_to_pleasure.smooth_fall"] = 0
 clock = clock + 1.1
 frame(120)
 world.items = { 1001, 1002 }
@@ -948,15 +964,15 @@ local function die_and_explode(id)
 end
 p = die_and_explode(960)
 check(p[0] == 0 and p[1] == 0, "by default nothing after death")
-settings["noita_haptics.after_death"] = true
+settings["spells_to_pleasure.after_death"] = true
 clock = clock + 1.1
 frame(1)
 p = die_and_explode(961)
 check(p[1] > 0.5, "with the option on, explosions after death are felt (" .. p[1] .. ")")
 
 -- 33. Own shots the hook misses are picked up on screen; no double count when the hook works
-settings["noita_haptics.after_death"] = false
-settings["noita_haptics.debug_log"] = true
+settings["spells_to_pleasure.after_death"] = false
+settings["spells_to_pleasure.debug_log"] = true
 clock = clock + 1.1
 frame(60)
 local logged = {}
@@ -994,10 +1010,10 @@ screen_n = 0
 for _, l in ipairs(logged) do if l:find("seen on screen") then screen_n = screen_n + 1 end end
 check(screen_n == 0, "far-away projectiles are not counted as Minä's")
 print = function() end
-settings["noita_haptics.debug_log"] = false
+settings["spells_to_pleasure.debug_log"] = false
 
 -- 34. Short spikes between sends are never missed (peak hold)
-settings["noita_haptics.update_rate"] = 5     -- one send every 0.2 s
+settings["spells_to_pleasure.update_rate"] = 5     -- one send every 0.2 s
 clock = clock + 1.1
 frame(60)
 local hits_felt = 0
@@ -1012,15 +1028,15 @@ for i = 1, 20 do
   if peak >= 0.4 then hits_felt = hits_felt + 1 end
 end
 check(hits_felt == 20, "every spark bolt reaches the toy at full strength even at 5 updates/s (" .. hits_felt .. "/20)")
-settings["noita_haptics.update_rate"] = 10
+settings["spells_to_pleasure.update_rate"] = 10
 clock = clock + 1.1
 frame(30)
 
 -- 35. A second toy (one motor) gets the same events
-settings["noita_haptics.max_intensity"] = 1.0
-settings["noita_haptics.update_rate"] = 10
-settings["noita_haptics.smooth_rise"] = 0
-settings["noita_haptics.smooth_fall"] = 0
+settings["spells_to_pleasure.max_intensity"] = 1.0
+settings["spells_to_pleasure.update_rate"] = 10
+settings["spells_to_pleasure.smooth_rise"] = 0
+settings["spells_to_pleasure.smooth_fall"] = 0
 clock = clock + 1.1
 server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Partner Toy", DeviceIndex = 5,
   DeviceMessages = { ScalarCmd = { { StepCount = 20, ActuatorType = "Vibrate" } } } } } })
@@ -1059,7 +1075,7 @@ local function has_text(pat)
   for _, t in ipairs(gui_texts) do if t:find(pat) then return true end end
   return false
 end
-check(has_text("Noita Haptics: toys"), "panel opens")
+check(has_text("Spells to Pleasure: toys"), "panel opens")
 local function find_widget(tip_prefix, nth, kind)
   local n = 0
   for _, w in ipairs(widgets) do
@@ -1087,7 +1103,7 @@ held[225] = nil
 pause_frame(1)
 check(find_widget("Explosions: off (set for this toy)", 1, "imgbtn"), "partner explosions show off")
 check(find_widget("Explosions: 100% (default)", 1, "imgbtn"), "own explosions still follow the default")
-check(type(settings["noita_haptics.toys"]) == "string" and settings["noita_haptics.toys"]:find("Partner Toy="), "change is saved")
+check(type(settings["spells_to_pleasure.toys"]) == "string" and settings["spells_to_pleasure.toys"]:find("Partner Toy="), "change is saved")
 -- right click lowers the first toy's shots by 10%
 click("Wand shots:", 1, "right", "imgbtn")
 pause_frame(1)
@@ -1134,13 +1150,13 @@ check(profiles.decode(typo) == nil, "a typo is caught")
 check(profiles.decode("hello") == nil, "random text is rejected")
 
 -- 40. Copy and paste through the panel
-local clip = loaded["mods/noita_haptics/files/clipboard.lua"]
+local clip = loaded["mods/spells_to_pleasure/files/clipboard.lua"]
 local clip_text
 clip.set = function(t) clip_text = t return true end
 clip.get = function() return clip_text end
 world.inventory_open = true; OnPausedChanged(true, true)
 pause_frame(2)
-if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
+if not has_text("Spells to Pleasure: toys") then gui_clicks[7303] = true pause_frame(2) end
 click("Partner Toy", 1, "left", "button")      -- pick the partner's row
 click("[Copy code]", 1, "left", "button")
 check(clip_text and profiles.decode(clip_text) and profiles.decode(clip_text).explosions == 0, "copies the partner's settings (" .. tostring(clip_text) .. ")")
@@ -1177,7 +1193,7 @@ check(t5 >= 0.5 and t4 == 0, "test buzzes only the chosen toy (" .. t4 .. ", " .
 -- 42. Overall strength scales one toy only
 world.inventory_open = true; OnPausedChanged(true, true)
 pause_frame(2)
-if not has_text("Noita Haptics: toys") then gui_clicks[7303] = true pause_frame(2) end
+if not has_text("Spells to Pleasure: toys") then gui_clicks[7303] = true pause_frame(2) end
 for _ = 1, 10 do click("<", 2, "left", "button") end
 pause_frame(1)
 check(find_widget("Overall strength 50%", 1, "button"), "partner's overall strength at 50%")
@@ -1200,7 +1216,7 @@ for _, w in ipairs(widgets) do if w.label == "[Toys]" then seen = true end end
 check(not seen, "[Toys] hides when the inventory closes")
 
 -- 44. By default the status line only shows with the inventory open
-settings["noita_haptics.status_outside_inventory"] = nil
+settings["spells_to_pleasure.status_outside_inventory"] = nil
 clock = clock + 1.1
 frame(2)
 gui_texts, widgets = {}, {}
@@ -1231,11 +1247,11 @@ setfenv(chunk, env)
 chunk()
 env.collapse()
 check(#real_calls == 1 and real_calls[1].n == 1 and real_calls[1][1] == 40, "game's own shake still runs with the same arguments")
-check(tonumber(globals["noita_haptics_quake"]) == 40, "shake strength reported (" .. tostring(globals["noita_haptics_quake"]) .. ")")
+check(tonumber(globals["spells_to_pleasure_quake"]) == 40, "shake strength reported (" .. tostring(globals["spells_to_pleasure_quake"]) .. ")")
 env.GameScreenshake(30, 600, 0)                      -- far away, weaker than the 40 already noted
-check(tonumber(globals["noita_haptics_quake"]) == 40, "a weaker far shake doesn't replace a stronger one")
+check(tonumber(globals["spells_to_pleasure_quake"]) == 40, "a weaker far shake doesn't replace a stronger one")
 check(#real_calls == 2 and real_calls[2].n == 3, "calls with a position pass it on")
-globals["noita_haptics_quake"] = "0"
+globals["spells_to_pleasure_quake"] = "0"
 env.GameScreenshake(150)
 -- the mod turns it into a tremor across both motors for a couple of seconds
 local qs = #server.sent
@@ -1265,7 +1281,7 @@ frame(120)
 toy_set("quakes", 0)
 clock = clock + 1.1
 frame(2)
-globals["noita_haptics_quake"] = "150"
+globals["spells_to_pleasure_quake"] = "150"
 pk = device_peaks(60)
 check(pk[4][0] == 0 and pk[5][0] == 0, "quakes at 0% for the toys turns them off")
 toy_set("quakes", nil)

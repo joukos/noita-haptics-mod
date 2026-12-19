@@ -1,4 +1,4 @@
--- Noita Haptics: turns what happens in Noita into vibration through Intiface.
+-- Spells to Pleasure: turns what happens in Noita into vibration through Intiface.
 --
 -- Status line in the bottom-right corner while the inventory is open, with
 -- [Toys] to open the per-toy settings panel (files/panel.lua).
@@ -6,7 +6,7 @@
 --               buzzes on the "hits" motor)
 --        End  = panic: stop everything and mute until Home is pressed again
 
-local MOD_ID = "noita_haptics"
+local MOD_ID = "spells_to_pleasure"
 local MOD_PATH = "mods/" .. MOD_ID .. "/"
 
 -- Noita doesn't always pass mod output on to logger.txt, so every Haptics
@@ -36,6 +36,40 @@ local function setting(name, default)
   local v = ModSettingGet(MOD_ID .. "." .. name)
   if v == nil then return default end
   return v
+end
+
+-- Before the rename the mod's id was noita_haptics, and Noita keeps settings
+-- under the mod's id. Copy them over once, so the toys and Mod Settings stay
+-- as they were. The settings menu shows the "next" value and writes it back
+-- when the game starts, so set that one as well.
+local OLD_ID = "noita_haptics"
+local OLD_KEYS = {
+  -- in Mod Settings
+  "server_url", "max_intensity", "update_rate", "after_death", "smooth_rise",
+  "smooth_fall", "combine_motors", "status_outside_inventory", "debug_log",
+  "stop_on_pause",
+  -- kept by the mod itself
+  "toys", "levels_moved",
+  -- older Mod Settings, still read once by move_old_settings
+  "swap_motors", "ui_feedback", "ui_intensity", "idle_level",
+}
+
+local function move_from_old_id(gain_ids)
+  if not ModSettingSet or setting("moved_from_old_id", false) then return 0 end
+  local keys = {}
+  for _, k in ipairs(OLD_KEYS) do keys[#keys + 1] = k end
+  for _, id in ipairs(gain_ids or {}) do keys[#keys + 1] = "gain_" .. id end
+  local count = 0
+  for _, k in ipairs(keys) do
+    local v = ModSettingGet(OLD_ID .. "." .. k)
+    if v ~= nil then
+      ModSettingSet(MOD_ID .. "." .. k, v)
+      if ModSettingSetNextValue then ModSettingSetNextValue(MOD_ID .. "." .. k, v, false) end
+      count = count + 1
+    end
+  end
+  ModSettingSet(MOD_ID .. ".moved_from_old_id", true)
+  return count
 end
 
 -- Scripted screen shakes (earthquakes, rains, bosses): hook the game's scripts
@@ -103,7 +137,15 @@ local function setup()
   local haptics = dofile_once(MOD_PATH .. "files/haptics.lua")
   smoother = dofile_once(MOD_PATH .. "files/smoother.lua")
   S.profiles_mod = dofile_once(MOD_PATH .. "files/profiles.lua")
-  S.profiles = S.profiles_mod.new(setting("toys", nil))
+  do
+    local gain_ids = {}
+    for _, f in ipairs(S.profiles_mod.FIELDS) do
+      if f.kind == "gain" then gain_ids[#gain_ids + 1] = f.id end
+    end
+    local moved = move_from_old_id(gain_ids)
+    if moved > 0 then print("Haptics: copied " .. moved .. " settings from the old noita_haptics name") end
+  end
+  S.profiles =S.profiles_mod.new(setting("toys", nil))
   -- Older versions had these levels in Mod Settings too. Give their values
   -- to the toys already known, once, so nobody's setup changes.
   if not setting("levels_moved", false) then
@@ -136,7 +178,7 @@ local function setup()
     json = json,
     socket = net.new_socket(),
     url = setting("server_url", "ws://127.0.0.1:12345"),
-    client_name = "Noita Haptics",
+    client_name = "Spells to Pleasure",
     log = log,
   })
 end
@@ -355,14 +397,14 @@ local function wand_just_fired(player)
 end
 
 local function read_game_events(t)
-  local shots = take_global("noita_haptics_shot_count")
-  local shot_power = take_global("noita_haptics_shot_power")
-  local lightning = take_global("noita_haptics_shot_lightning") > 0
-  local tentacle = take_global("noita_haptics_shot_tentacle") > 0
-  local hit = take_global("noita_haptics_hit")
-  local explosive = take_global("noita_haptics_hit_explosion") > 0
-  local kick = take_global("noita_haptics_kick")
-  local quake = take_global("noita_haptics_quake")
+  local shots = take_global("spells_to_pleasure_shot_count")
+  local shot_power = take_global("spells_to_pleasure_shot_power")
+  local lightning = take_global("spells_to_pleasure_shot_lightning") > 0
+  local tentacle = take_global("spells_to_pleasure_shot_tentacle") > 0
+  local hit = take_global("spells_to_pleasure_hit")
+  local explosive = take_global("spells_to_pleasure_hit_explosion") > 0
+  local kick = take_global("spells_to_pleasure_kick")
+  local quake = take_global("spells_to_pleasure_quake")
 
   if S.muted then return end
   local fired = wand_just_fired(player_entity())
@@ -597,7 +639,7 @@ function OnPausedChanged(is_paused, is_inventory_pause)
   S.inventory_pause = is_inventory_pause and true or false
 end
 
-local HOOK_TAG = "noita_haptics_hook"
+local HOOK_TAG = "spells_to_pleasure_hook"
 
 function OnPlayerSpawned(player)
   S.dead = false

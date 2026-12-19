@@ -11,14 +11,14 @@
 
 local M = {}
 
-M.GLOBAL = "noita_haptics_quake"
+M.GLOBAL = "spells_to_pleasure_quake"
 
 -- Shake strength halves at this distance from the camera (pixels).
 M.REACH = 300
 
 M.WRAPPER = table.concat({
-  "if not __noita_haptics_shake and GameScreenshake then",
-  " __noita_haptics_shake = GameScreenshake;",
+  "if not __spells_to_pleasure_shake and GameScreenshake then",
+  " __spells_to_pleasure_shake = GameScreenshake;",
   " GameScreenshake = function(...)",
   "  pcall(function(s, x, y)",
   "   s = tonumber(s) or 0",
@@ -28,7 +28,7 @@ M.WRAPPER = table.concat({
   "   if v > (tonumber(GlobalsGetValue('" .. M.GLOBAL .. "', '0')) or 0) then",
   "    GlobalsSetValue('" .. M.GLOBAL .. "', tostring(v)) end",
   "  end, ...)",
-  "  return __noita_haptics_shake(...)",
+  "  return __spells_to_pleasure_shake(...)",
   " end",
   "end; ",
 }, " ")
@@ -81,7 +81,7 @@ function M.install()
   for _, file in ipairs(M.FILES) do
     local ok, content = pcall(ModTextFileGetContent, file)
     if ok and type(content) == "string" and content ~= ""
-       and not content:find("__noita_haptics_shake", 1, true) then
+       and not content:find("__spells_to_pleasure_shake", 1, true) then
       if pcall(ModTextFileSetContent, file, M.WRAPPER .. content) then n = n + 1 end
     end
   end

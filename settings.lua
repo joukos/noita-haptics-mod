@@ -1,6 +1,6 @@
 dofile("data/scripts/lib/mod_settings.lua")
 
-local mod_id = "noita_haptics"
+local mod_id = "spells_to_pleasure"
 mod_settings_version = 1
 mod_settings = {
   {
@@ -79,7 +79,7 @@ mod_settings = {
   {
     id = "debug_log",
     ui_name = "Log events",
-    ui_description = "Write every event (shots, hits, kicks, explosions) and where it came from to haptics_log.txt in the mod's folder (Noita/mods/noita_haptics). For troubleshooting.",
+    ui_description = "Write every event (shots, hits, kicks, explosions) and where it came from to haptics_log.txt in the mod's folder (Noita/mods/spells_to_pleasure). For troubleshooting.",
     value_default = false,
     scope = MOD_SETTING_SCOPE_RUNTIME,
   },

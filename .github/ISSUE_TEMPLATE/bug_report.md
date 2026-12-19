@@ -14,9 +14,9 @@ labels: bug
 - Intiface Central version, and is it on the same PC or a phone?
 
 **Log**
-Turn on **Log events** in Mods > Mod settings > Noita Haptics, make it
+Turn on **Log events** in Mods > Mod settings > Spells to Pleasure, make it
 happen again, then paste the end of `haptics_log.txt` from the mod's
-folder (`Noita/mods/noita_haptics/`):
+folder (`Noita/mods/spells_to_pleasure/`):
 
 ```
 paste here

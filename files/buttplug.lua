@@ -19,7 +19,7 @@ function M.new(opts)
   self.json = assert(opts.json, "json module required")
   self.socket = assert(opts.socket, "socket required")
   self.url = opts.url or "ws://127.0.0.1:12345"
-  self.client_name = opts.client_name or "Noita Haptics"
+  self.client_name = opts.client_name or "Spells to Pleasure"
   self.log = opts.log or print
   self.min_send_interval = opts.min_send_interval or 0.05 -- 20 messages/s per device
   self.state = "disconnected"
